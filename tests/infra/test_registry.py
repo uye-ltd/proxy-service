@@ -42,7 +42,7 @@ def make_session(*rows: object) -> MagicMock:
 
 
 def group_row(group: Group) -> GroupRow:
-    return GroupRow(id=group.id, slug=group.slug, name=group.name, port=group.port)
+    return GroupRow(id=group.id, slug=group.slug, name=group.name, port=group.port, sticky=False)
 
 
 async def proxy_row(proxy: Proxy) -> ProxyRow:

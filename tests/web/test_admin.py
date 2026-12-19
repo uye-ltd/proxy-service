@@ -278,6 +278,24 @@ def test_group_lifecycle(admin: TestClient, registry: FakeUnitOfWork) -> None:
     assert stored(registry).groups == ()
 
 
+def test_group_keeps_one_proxy_when_selected(admin: TestClient, registry: FakeUnitOfWork) -> None:
+    proxy = seed(registry)
+    data = {"name": "Main", "slug": "main", "sticky": "on"}
+
+    rejected = admin.post("/admin/groups", data={**data, "slug": "Bad slug"})
+    assert " checked>" in rejected.text
+    url = admin.post("/admin/groups", data=data).headers["Location"]
+    assert " checked>" in admin.get(url).text
+    assert "One at a time" in admin.get("/admin/groups").text
+
+    admin.post(url, data={**data, "selected": str(proxy.id)})
+    assert [group.sticky for group in stored(registry).groups] == [True]
+
+    admin.post(url, data={"name": "Main"})
+    assert "checked" not in admin.get(url).text
+    assert "One at a time" not in admin.get("/admin/groups").text
+
+
 def test_errors_are_pages_but_htmx_gets_problem_details(admin: TestClient) -> None:
     url = f"/admin/proxies/{uuid4()}"
 

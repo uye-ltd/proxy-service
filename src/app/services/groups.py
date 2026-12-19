@@ -1,5 +1,5 @@
 from collections.abc import Collection, Iterable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import final
 from uuid import UUID, uuid4
 
@@ -33,20 +33,25 @@ class DuplicatePortError(ConflictError):
         super().__init__("Another group already uses this gateway port")
 
 
+@final
+@dataclass(frozen=True, slots=True)
+class GroupDraft:
+    """Carry the editable attributes of a group."""
+
+    name: str
+    port: int | None = None
+    sticky: bool = False
+
+
 def next_free_port(groups: Iterable[Group]) -> int | None:
     """Suggest the lowest gateway port that no group uses."""
     used = {group.port for group in groups}
     return next((port for port in GATEWAY_PORTS if port not in used), None)
 
 
-async def create_group(
-    slug: str,
-    name: str,
-    port: int | None,
-    unit_of_work: UnitOfWork,
-) -> Group:
+async def create_group(slug: str, draft: GroupDraft, unit_of_work: UnitOfWork) -> Group:
     """Create and commit an empty group; its slug never changes afterwards."""
-    group = Group(id=uuid4(), slug=slug, name=name, port=port)
+    group = Group(id=uuid4(), slug=slug, name=draft.name, port=draft.port, sticky=draft.sticky)
     async with unit_of_work:
         await unit_of_work.groups.add(group)
         await unit_of_work.commit()
@@ -70,17 +75,16 @@ async def get_group(group_id: UUID, unit_of_work: UnitOfWork) -> Group:
 
 async def update_group(
     group_id: UUID,
-    name: str,
-    port: int | None,
+    draft: GroupDraft,
     member_ids: Collection[UUID],
     unit_of_work: UnitOfWork,
 ) -> Group:
-    """Replace the name, the gateway port and the members of a group."""
+    """Replace the editable attributes and the members of a group."""
     async with unit_of_work:
         current = await unit_of_work.groups.get(group_id)
         if current is None:
             raise GroupNotFoundError(group_id)
-        updated = replace(current, name=name, port=port)
+        updated = replace(current, name=draft.name, port=draft.port, sticky=draft.sticky)
         await unit_of_work.groups.update(updated, member_ids)
         await unit_of_work.commit()
     return updated

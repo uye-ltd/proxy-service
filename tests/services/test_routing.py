@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from app.services.models import CheckResult
 from app.services.routing import Rotation, Route, load_routes
 from tests.contracts.unit_of_work import make_group, make_proxy, save
@@ -45,3 +47,54 @@ def test_paused_proxy_returns_after_the_cooldown_success_or_edit() -> None:
     rotation.order(route)
     rotation.resume(second)
     assert rotation.order(route)[0] == second
+
+
+def test_sticky_group_changes_its_proxy_only_after_a_failure() -> None:
+    now = 0.0
+    first, second, third = (make_proxy(f"{name}.test") for name in "abc")
+    group = replace(make_group(), sticky=True)
+    route = Route(8080, group, (first, second, third))
+    rotation = Rotation(60, clock=lambda: now)
+
+    assert [rotation.order(route) for _ in range(2)] == [[first, second, third]] * 2
+
+    rotation.pause(first)
+    assert rotation.order(route) == [second, third, first]
+    now = 60.0
+    assert rotation.order(route) == [second, first, third]
+
+    failed = replace(second, check=CheckResult(status="failed"))
+    assert rotation.order(Route(8080, group, (first, failed, third))) == [first, third, failed]
+    assert rotation.order(route) == [first, second, third]
+
+    assert rotation.order(Route(8080, group, (second, third))) == [second, third]
+    assert rotation.order(route)[0] == second
+
+
+def test_sticky_group_keeps_its_proxy_when_all_have_failed() -> None:
+    first, second = make_proxy("a.test"), make_proxy("b.test")
+    group = replace(make_group(), sticky=True)
+    route = Route(8080, group, (first, second))
+    rotation = Rotation(60)
+    rotation.pause(first)
+    assert rotation.order(route)[0] == second
+
+    rotation.pause(second)
+    assert rotation.order(route) == [second, first]
+
+    rotation.resume(first)
+    assert rotation.order(route) == [first, second]
+
+
+def test_group_forgets_its_proxy_when_it_takes_turns_again() -> None:
+    first, second = make_proxy("a.test"), make_proxy("b.test")
+    group = make_group()
+    turns = Route(8080, group, (first, second))
+    sticky = replace(turns, group=replace(group, sticky=True))
+    rotation = Rotation(60)
+    rotation.pause(first)
+    assert rotation.order(sticky)[0] == second
+    rotation.resume(first)
+
+    assert [rotation.order(turns)[0] for _ in range(2)] == [first, second]
+    assert rotation.order(sticky)[0] == first

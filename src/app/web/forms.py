@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import Depends, Request
 
 from app.services.errors import InvalidInputError
+from app.services.groups import GroupDraft
 from app.services.models import Details, Proxy
 from app.services.proxies import ProxyDraft
 from app.services.proxy_import import make_endpoint
@@ -39,6 +40,14 @@ class FormValues:
         if not value.isdecimal():
             raise InvalidInputError("Gateway port must be a number")
         return int(value)
+
+    def checked(self, name: str) -> bool:
+        """Report whether a checkbox was selected."""
+        return name in self.texts
+
+    def group(self) -> GroupDraft:
+        """Build the editable attributes of a group."""
+        return GroupDraft(self.text("name"), self.port(), self.checked("sticky"))
 
     def ids(self) -> frozenset[UUID]:
         """Return the selected item IDs."""
@@ -73,7 +82,7 @@ class FormValues:
                 self.texts.get("password"),
             ),
             details=self.details(),
-            enabled="enabled" in self.texts,
+            enabled=self.checked("enabled"),
             group_ids=self.ids(),
         )
 

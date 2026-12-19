@@ -13,6 +13,7 @@
 <form class="sheet" method="post" action="/admin/groups/{{ group.id }}">
   {{ fields.field(values, "name", "Name", required=True, maxlength=100) }}
   {{ fields.field(values, "port", "Gateway port", "8080 to 8199. Services that use the current port lose access when you change it.", inputmode="numeric", maxlength=4, size=6) }}
+  {{ fields.sticky(values) }}
   <fieldset class="members">
     <legend>Proxies</legend>
     {% for proxy in proxies %}

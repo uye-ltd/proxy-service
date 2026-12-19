@@ -50,7 +50,7 @@ class UnitOfWorkContract:
     async def test_proxy_round_trip_keeps_every_field(
         self, unit_of_work_factory: UnitOfWorkFactory
     ) -> None:
-        group = make_group()
+        group = replace(make_group(), sticky=True)
         details = Details("Name", "Comment", "DE", "Provider", date(2027, 1, 31))
         check = CheckResult("ok", datetime(2026, 12, 1, tzinfo=UTC), 120, "203.0.113.7")
         proxy = make_proxy(details=details, check=check, groups=(group,), enabled=False)
@@ -163,7 +163,7 @@ class UnitOfWorkContract:
         group, empty = make_group("alpha"), make_group("beta")
         first, second = make_proxy("a.test"), make_proxy("b.test", enabled=False)
         await save(unit_of_work_factory, group, empty, first, second)
-        renamed = replace(group, name="Aaa", port=8081)
+        renamed = replace(group, name="Aaa", port=8081, sticky=True)
 
         async with unit_of_work_factory() as unit_of_work:
             await unit_of_work.groups.update(renamed, {first.id, second.id, uuid4()})

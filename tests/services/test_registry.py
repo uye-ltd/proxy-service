@@ -6,6 +6,7 @@ import pytest
 
 from app.services.errors import InvalidInputError
 from app.services.groups import (
+    GroupDraft,
     GroupNotFoundError,
     create_group,
     delete_group,
@@ -43,7 +44,7 @@ def uow() -> FakeUnitOfWork:
 
 
 async def test_create_and_read_proxy(uow: FakeUnitOfWork) -> None:
-    group = await create_group("main", "Main", 8080, uow)
+    group = await create_group("main", GroupDraft("Main", 8080), uow)
     draft = ProxyDraft(Endpoint("http", "a.test", 80), group_ids=frozenset({group.id}))
 
     proxy = await create_proxy(draft, uow)
@@ -99,10 +100,12 @@ async def test_proxy_is_disabled_and_enabled(uow: FakeUnitOfWork) -> None:
 async def test_group_lifecycle(uow: FakeUnitOfWork) -> None:
     proxy = make_proxy()
     await save(lambda: uow, proxy)
-    group = await create_group("main", "Main", 8080, uow)
+    group = await create_group("main", GroupDraft("Main", 8080, sticky=True), uow)
+    assert (await get_group(group.id, uow)).sticky
 
-    updated = await update_group(group.id, "Renamed", 8081, [proxy.id], uow)
+    updated = await update_group(group.id, GroupDraft("Renamed", 8081), [proxy.id], uow)
 
+    assert not updated.sticky
     assert await get_group(group.id, uow) == updated
     assert [(s.group.name, s.total) for s in await list_groups(uow)] == [("Renamed", 1)]
     await delete_group(group.id, uow)
@@ -133,6 +136,6 @@ async def test_missing_items_raise_not_found(uow: FakeUnitOfWork) -> None:
     with pytest.raises(GroupNotFoundError):
         await get_group(missing, uow)
     with pytest.raises(GroupNotFoundError):
-        await update_group(missing, "Name", None, [], uow)
+        await update_group(missing, GroupDraft("Name"), [], uow)
     with pytest.raises(GroupNotFoundError):
         await delete_group(missing, uow)

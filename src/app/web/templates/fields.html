@@ -17,6 +17,13 @@
 </div>
 {% endmacro %}
 
+{% macro sticky(values) %}
+<div class="field">
+  <label class="choice"><input type="checkbox" name="sticky" aria-describedby="sticky-hint" {% if values.checked("sticky") %}checked{% endif %}> Use one proxy while it works</label>
+  <p class="hint" id="sticky-hint">Keeps the external IP address, which sites with a login may require. When the proxy fails, the group switches to another one and stays with it.</p>
+</div>
+{% endmacro %}
+
 {% macro group_choices(values, groups) %}
 <fieldset>
   <legend>Groups</legend>

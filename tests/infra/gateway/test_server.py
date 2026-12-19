@@ -3,6 +3,7 @@ import errno
 import socket
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Final
 from unittest.mock import AsyncMock, MagicMock
 
@@ -233,6 +234,24 @@ async def test_broken_proxy_is_postponed_but_an_unreachable_target_is_not_its_fa
         for _ in range(3):
             await talk(instance, CONNECT)
         assert network.dialed == ["a", "b", "b", "a", "b"]
+
+
+async def test_sticky_group_leaves_a_broken_proxy_but_not_an_unreachable_target() -> None:
+    unreachable = answer(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
+    good = answer(b"HTTP/1.1 200 OK\r\n\r\n")
+    served = proxy("a"), proxy("b")
+    route = Route(PORT, replace(GROUP, sticky=True), served)
+
+    for proxies, dialed in [
+        ({"a": good, "b": good}, ["a", "a"]),
+        ({"a": unreachable, "b": good}, ["a", "b", "a", "b"]),
+        ({"b": good}, ["a", "b", "b"]),
+    ]:
+        async with gateway(proxies, *served) as (instance, network):
+            instance._routes = {PORT: route}
+            for _ in range(2):
+                assert b" 200 " in await talk(instance, CONNECT)
+            assert network.dialed == dialed
 
 
 @pytest.mark.parametrize(

@@ -18,7 +18,7 @@ The client factory lives in `src/app/infra/storage/`; it initializes during life
 | Table | Contents |
 | --- | --- |
 | `proxies` | Endpoint, encrypted password, details, on/off switch, latest check |
-| `proxy_groups` | Slug, name, and unique gateway port; a group without a port is not served |
+| `proxy_groups` | Slug, name, unique gateway port, and proxy selection mode; a group without a port is not served |
 | `proxy_group_members` | Many-to-many membership; rows disappear with their proxy or group |
 
 A proxy is unique by scheme, host, port, and user name. `password_encrypted` holds a Fernet token made with `APP_ENCRYPTION_KEY`; startup fails when the database is configured without the key. Replacing the key makes stored passwords unreadable, so re-enter them after a change.

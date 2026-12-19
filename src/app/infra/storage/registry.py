@@ -5,6 +5,7 @@ from typing import Final, Self, cast, final
 from uuid import UUID
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Date,
     DateTime,
@@ -15,6 +16,7 @@ from sqlalchemy import (
     Table,
     Text,
     delete,
+    false,
     func,
     or_,
     select,
@@ -69,6 +71,7 @@ class GroupRow(Base):
     slug: Mapped[str] = mapped_column(String(63), unique=True)
     name: Mapped[str] = mapped_column(String(100))
     port: Mapped[int | None] = mapped_column(Integer, unique=True)
+    sticky: Mapped[bool] = mapped_column(Boolean, server_default=false())
 
 
 class ProxyRow(Base):
@@ -111,7 +114,7 @@ class ProxyRow(Base):
 
 def to_group(row: GroupRow) -> Group:
     """Map a row to a service group."""
-    return Group(id=row.id, slug=row.slug, name=row.name, port=row.port)
+    return Group(id=row.id, slug=row.slug, name=row.name, port=row.port, sticky=row.sticky)
 
 
 def group_conflict(exc: IntegrityError) -> DuplicateGroupError | DuplicatePortError:
@@ -322,7 +325,13 @@ class PostgresGroupRepository:
         """Flush a new group into the active transaction."""
         async with observe_database_operation(BACKEND, "groups.insert"):
             self._session.add(
-                GroupRow(id=group.id, slug=group.slug, name=group.name, port=group.port)
+                GroupRow(
+                    id=group.id,
+                    slug=group.slug,
+                    name=group.name,
+                    port=group.port,
+                    sticky=group.sticky,
+                )
             )
             try:
                 await self._session.flush()
@@ -363,8 +372,8 @@ class PostgresGroupRepository:
         ]
 
     async def update(self, group: Group, member_ids: Collection[UUID]) -> None:
-        """Change the name and port of a group and replace its memberships."""
-        values = {"name": group.name, "port": group.port}
+        """Change the columns of a group except its slug and replace its memberships."""
+        values = {"name": group.name, "port": group.port, "sticky": group.sticky}
         statement = update(GroupRow).where(GroupRow.id == group.id).values(values)
         async with observe_database_operation(BACKEND, "groups.update"):
             try:

@@ -71,7 +71,7 @@ class GroupRepository(Protocol):
         ...
 
     async def update(self, group: Group, member_ids: Collection[UUID]) -> None:
-        """Replace the name, port and members, or raise `DuplicatePortError`.
+        """Replace everything but the slug, and the members, or raise `DuplicatePortError`.
 
         Unknown proxy IDs are ignored.
         """

@@ -50,7 +50,7 @@ async def group_form(
     values: FormValues,
     error: str | None = None,
 ) -> Response:
-    """Render the name, port and members of a group."""
+    """Render the settings and members of a group."""
     return render(
         request,
         "group_form.html",
@@ -72,7 +72,7 @@ async def index(request: Request, unit_of_work: Registry) -> Response:
 async def create(request: Request, unit_of_work: Registry, form: SubmittedForm) -> Response:
     """Add a group and open it, or show the list again with an error."""
     try:
-        group = await create_group(form.text("slug"), form.text("name"), form.port(), unit_of_work)
+        group = await create_group(form.text("slug"), form.group(), unit_of_work)
     except (InvalidInputError, ConflictError) as exc:
         return await group_list(request, unit_of_work, form, str(exc))
     return RedirectResponse(f"/admin/groups/{group.id}", status_code=303)
@@ -80,10 +80,12 @@ async def create(request: Request, unit_of_work: Registry, form: SubmittedForm) 
 
 @router.get("/{group_id}")
 async def edit(request: Request, group_id: UUID, unit_of_work: Registry) -> Response:
-    """Show the name, port and members of a group."""
+    """Show the settings and members of a group."""
     group = await get_group(group_id, unit_of_work)
     members = await find_proxies(ProxyFilter(group_id=group_id), unit_of_work)
     texts = {"name": group.name, "port": str(group.port or "")}
+    if group.sticky:
+        texts["sticky"] = "on"
     values = FormValues(texts, frozenset(str(proxy.id) for proxy in members))
     return await group_form(request, unit_of_work, group, values)
 
@@ -95,9 +97,9 @@ async def update(
     unit_of_work: Registry,
     form: SubmittedForm,
 ) -> Response:
-    """Save the name, port and members of a group."""
+    """Save the settings and members of a group."""
     try:
-        await update_group(group_id, form.text("name"), form.port(), form.ids(), unit_of_work)
+        await update_group(group_id, form.group(), form.ids(), unit_of_work)
     except (InvalidInputError, ConflictError) as exc:
         group = await get_group(group_id, unit_of_work)
         return await group_form(request, unit_of_work, group, form, str(exc))

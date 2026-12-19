@@ -13,7 +13,7 @@
       <tr>
         <td><a href="/admin/groups/{{ item.group.id }}">{{ item.group.name }}</a></td>
         <td>{% if item.group.port %}<code>http://{{ gateway_host }}:{{ item.group.port }}</code>{% else %}No port{% endif %}</td>
-        <td>{{ item.enabled }} of {{ item.total }}</td>
+        <td>{{ item.enabled }} of {{ item.total }}{% if item.group.sticky %}<div class="sub">One at a time</div>{% endif %}</td>
         <td class="actions"><button type="button" class="danger" hx-delete="/admin/groups/{{ item.group.id }}" hx-target="closest tr" hx-swap="outerHTML" hx-confirm="Delete the group {{ item.group.name }}? Its proxies stay, but services that use its port lose access.">Delete</button></td>
       </tr>
       {% endfor %}
@@ -32,6 +32,7 @@
     {{ fields.field(values, "slug", "Slug", "Identifies the group in the API, logs and metrics. It cannot be changed later.", required=True, maxlength=63, pattern="[a-z0-9]+(-[a-z0-9]+)*", title="Lower-case letters, digits and single hyphens") }}
     {{ fields.field(values, "port", "Gateway port", "8080 to 8199. Leave it empty to add the group without access.", inputmode="numeric", maxlength=4, size=6) }}
   </div>
+  {{ fields.sticky(values) }}
   <div class="submit"><button class="primary">Add group</button></div>
 </form>
 {% endblock %}

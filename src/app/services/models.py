@@ -135,6 +135,8 @@ class Group:
     slug: str
     name: str
     port: int | None = None
+    # Use one proxy until it fails instead of taking turns.
+    sticky: bool = False
 
     def __post_init__(self) -> None:
         if len(self.slug) > MAX_SLUG or SLUG.fullmatch(self.slug) is None:

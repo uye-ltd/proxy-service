@@ -3,7 +3,7 @@
 Internal forward proxy: services connect to one stable address, and proxy-service picks an external proxy from its pool.
 
 - One gateway port per proxy group, for example one per country, for HTTP and SOCKS5 clients
-- Rotation between the proxies of a group, and failover when a proxy does not work
+- Rotation between the proxies of a group, or one proxy while it works, and failover when a proxy does not work
 - Admin interface at `/admin`: proxies, groups, import of pasted lists, a check button
 - Background checks record status, latency, and exit address of every enabled proxy
 - Proxy passwords are encrypted in PostgreSQL
@@ -70,7 +70,7 @@ Some programs read only the lower-case `http_proxy`, `https_proxy`, and `no_prox
 
 To change the country of a service, change its port, or change the members of the group. Changes in the admin interface take effect within a few seconds without a restart.
 
-Every connection uses the next proxy of the group, so the external IP address changes between connections. A site that binds a login to an IP address needs a group with a single proxy. See [architecture](docs/architecture.md#gateway) for rotation and failover.
+By default, every connection uses the next proxy of the group, so the external IP address changes between connections. For sites that bind a login to an IP address, select "Use one proxy while it works" in the group: the address then changes only when the proxy fails or is removed, and possibly once after a restart of the service. See [architecture](docs/architecture.md#gateway) for rotation and failover.
 
 ```bash
 curl http://127.0.0.1:8000/api/v1/groups

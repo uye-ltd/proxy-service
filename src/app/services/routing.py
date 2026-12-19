@@ -36,12 +36,14 @@ async def load_routes(unit_of_work: UnitOfWork) -> list[Route]:
 
 @final
 class Rotation:
-    """Take turns between the proxies of a group and postpone the unreliable ones."""
+    """Order the proxies of a group by turns, or keep one first, and postpone unreliable ones."""
 
     def __init__(self, cooldown: float, clock: Callable[[], float] = time.monotonic) -> None:
         self._cooldown = cooldown
         self._clock = clock
         self._turns: dict[UUID, int] = {}
+        # The current proxy of every sticky group.
+        self._primary: dict[UUID, UUID] = {}
         # The connection version is part of the key, so an edited proxy is tried at once.
         self._paused: dict[tuple[UUID, int], float] = {}
 
@@ -57,17 +59,33 @@ class Rotation:
         """Return all proxies in the order to try; failed and paused ones come last."""
         now = self._clock()
         self._paused = {key: until for key, until in self._paused.items() if until > now}
-        turn = self._turns.get(route.group.id, 0)
-        self._turns[route.group.id] = turn + 1
-
         reliable: list[Proxy] = []
         postponed: list[Proxy] = []
         for proxy in route.proxies:
             paused = (proxy.id, proxy.connection_version) in self._paused
             (postponed if paused or proxy.check.status == "failed" else reliable).append(proxy)
 
+        if route.group.sticky:
+            return self._keep_primary(route.group.id, reliable, postponed)
+        self._primary.pop(route.group.id, None)
+
+        turn = self._turns.get(route.group.id, 0)
+        self._turns[route.group.id] = turn + 1
         result: list[Proxy] = []
         for proxies in (reliable, postponed):
             start = turn % len(proxies) if proxies else 0
             result += proxies[start:] + proxies[:start]
         return result
+
+    def _keep_primary(
+        self,
+        group_id: UUID,
+        reliable: list[Proxy],
+        postponed: list[Proxy],
+    ) -> list[Proxy]:
+        """Put the primary proxy first; only a reliable proxy replaces an unreliable one."""
+        primary = self._primary.get(group_id)
+        if reliable and primary not in {proxy.id for proxy in reliable}:
+            primary = self._primary[group_id] = reliable[0].id
+        # Sorting is stable, so the other proxies keep their order.
+        return sorted(reliable + postponed, key=lambda proxy: proxy.id != primary)

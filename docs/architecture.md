@@ -53,7 +53,11 @@ Checks connect to the configured proxy addresses and send their credentials ther
 
 The first byte of a connection selects SOCKS5 or HTTP. `CONNECT` and SOCKS5 open a tunnel. A plain `http://` request carries one exchange per connection, and its connection headers are removed. UDP, and therefore HTTP/3, is not supported.
 
-`Rotation` in `app/services/routing.py` takes turns between the proxies of a group. Proxies that failed their latest check or a recent connection come last, so they are used only when nothing else works. One connection tries up to `APP_GATEWAY__ATTEMPTS` proxies:
+`Rotation` in `app/services/routing.py` takes turns between the proxies of a group. Proxies that failed their latest check or a recent connection come last, so they are used only when nothing else works.
+
+A sticky group (`Group.sticky`) keeps one primary proxy first instead. When the primary fails its check, is postponed, or leaves the group, the first reliable proxy replaces it and stays primary after the old one recovers. A connection that the primary cannot carry to its target uses another proxy without replacing the primary. The primary is kept in memory: after a restart it is the first reliable proxy by address, so the external IP address can change once.
+
+One connection tries up to `APP_GATEWAY__ATTEMPTS` proxies:
 
 | Failure | Next proxy is tried | Proxy is postponed for `APP_GATEWAY__COOLDOWN` |
 | --- | --- | --- |
