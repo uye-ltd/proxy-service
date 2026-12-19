@@ -10,12 +10,12 @@ Each HTTP request receives a UUID `X-Request-ID`. A valid incoming UUID is prese
 | `app_http_request_duration_seconds` | Request latency histogram by method and route template |
 | `app_http_requests_in_progress` | HTTP requests currently being handled |
 | `app_storage_available` | Latest availability probe for each configured backend: 1 up, 0 down |
-| `app_database_operations_total` | PostgreSQL note operations by operation name and result |
-| `app_database_operation_duration_seconds` | Duration histogram for PostgreSQL note operations |
+| `app_database_operations_total` | PostgreSQL operations by operation name and result |
+| `app_database_operation_duration_seconds` | Duration histogram for PostgreSQL operations |
 
-The Prometheus client also exposes its default Python and process metrics. `/metrics` runs the same bounded, concurrent storage probes as `/ready` before exporting, reusing a result younger than `APP_READINESS_CACHE_TTL`. Database operation metrics currently cover the notes adapter; add the same bounded operation names when adding other adapters. Avoid raw paths, IDs, query text, or user data in labels. `/metrics` shares the application port and must be restricted by the external reverse proxy. The production Compose file binds the application only to host localhost. The default container uses one worker, avoiding Prometheus multiprocess setup.
+The Prometheus client also exposes its default Python and process metrics. `/metrics` runs the same bounded, concurrent storage probes as `/ready` before exporting, reusing a result younger than `APP_READINESS_CACHE_TTL`. Use bounded operation names for database metrics. Avoid raw paths, IDs, query text, or user data in labels. `/metrics` shares the application port and must be restricted by the external reverse proxy. The production Compose file binds the application only to host localhost. The default container uses one worker, avoiding Prometheus multiprocess setup.
 
-Set `APP_OTLP_ENDPOINT` to a full OTLP/HTTP trace endpoint such as `http://collector:4318/v1/traces` to enable FastAPI request spans. Probe and metrics routes are not traced. Otherwise tracing is inactive. The template does not run a collector.
+Set `APP_OTLP_ENDPOINT` to a full OTLP/HTTP trace endpoint such as `http://collector:4318/v1/traces` to enable FastAPI request spans. Probe and metrics routes are not traced. Otherwise tracing is inactive. The service does not run a collector.
 
 `APP_CORS_ORIGINS` and `APP_ALLOWED_HOSTS` are JSON lists. By default, CORS allows no browser origins and trusted hosts allow localhost. Localhost and 127.0.0.1 remain allowed for container probes when you set a public hostname. Set explicit values for your domain and frontend; `APP_CORS_ALLOW_CREDENTIALS` and `APP_CORS_ALLOW_HEADERS` control credentialed requests and allowed headers, and `X-Request-ID` is exposed to browsers.
 

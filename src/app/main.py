@@ -23,7 +23,7 @@ from app.core.middleware import RequestMiddleware
 from app.core.telemetry import configure_tracing
 from app.infra.storage.base import StorageManager
 
-DISTRIBUTION: Final[str] = "fastapi-app"
+DISTRIBUTION: Final[str] = "proxy-service"
 
 
 class State(TypedDict):
@@ -33,7 +33,7 @@ class State(TypedDict):
 
 
 def operation_id(route: APIRoute) -> str:
-    """Generate stable OpenAPI operation IDs such as `notes-create`."""
+    """Generate stable OpenAPI operation IDs such as `health-live`."""
     return f"{route.tags[0]}-{route.name}" if route.tags else route.name
 
 

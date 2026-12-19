@@ -1,21 +1,13 @@
-# fastapi-template
+# proxy-service
 
-A GitHub template for a typed FastAPI service. It starts without a database and provides optional async clients for PostgreSQL, ClickHouse, MongoDB, and Redis.
-
-## What Is Included
-
-- FastAPI app factory, Pydantic Settings, JSON logs with request and trace IDs, Prometheus metrics, optional OpenTelemetry traces
-- `/api/v1` example routes, an optional transactional PostgreSQL notes example, `/live` and dependency-aware `/ready`, RFC 9457 problem details for errors, OpenAPI at `/docs` outside production
-- Strict MyPy, Ruff, import-linter layer contracts, pytest with a 95% coverage gate, parallel (xdist) random-order runs, and sockets blocked outside live tests, a lowest-dependency test job, uv, poethepoet, pre-commit, Commitizen
-- Multi-stage Docker image with cached dependency layers, hot reload Compose with optional database profiles, VPS Compose with log rotation and a migration service
-- Release images for amd64 and arm64 on GHCR, ProperDocs reference on GitHub Pages
+Internal service that stores proxies and proxy groups and serves them to other services.
 
 ## Stack
 
 - **[FastAPI](https://fastapi.tiangolo.com/)** + **[Uvicorn](https://www.uvicorn.org/)** — async web framework and server
 - **[Pydantic Settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/)** — environment-based configuration
 - **[structlog](https://www.structlog.org/)** — structured JSON logs; console output in development
-- **[SQLAlchemy](https://www.sqlalchemy.org/)** + **[Alembic](https://alembic.sqlalchemy.org/)** — optional PostgreSQL ORM and migrations
+- **[SQLAlchemy](https://www.sqlalchemy.org/)** + **[Alembic](https://alembic.sqlalchemy.org/)** — PostgreSQL storage and migrations
 - **[Prometheus client](https://prometheus.github.io/client_python/)** + **[OpenTelemetry](https://opentelemetry.io/)** — metrics and optional traces
 - **[uv](https://docs.astral.sh/uv/)** — package management and build backend
 - **[Ruff](https://docs.astral.sh/ruff/)** — linting and formatting
@@ -41,24 +33,15 @@ uv sync --all-extras --all-groups
 uv run poe serve
 curl http://127.0.0.1:8000/live
 curl http://127.0.0.1:8000/ready
-curl http://127.0.0.1:8000/api/v1/examples/Ada
 ```
 
-`--all-extras` installs every optional integration. Install only the extras a service uses, for example `uv sync --extra postgres-orm`. Each enabled backend requires its matching extra; see [storage](docs/storage.md).
+The service starts without a database. Set `APP_POSTGRES_ORM__DSN` to enable storage; it needs the `postgres-orm` extra. See [storage](docs/storage.md).
 
-## Usage
-
-```bash
-curl http://127.0.0.1:8000/live
-curl http://127.0.0.1:8000/ready
-curl http://127.0.0.1:8000/api/v1/examples/Ada
-```
-
-The OpenAPI schema is served at `/docs` outside production. See [architecture](docs/architecture.md) for the request flow and [storage](docs/storage.md) for the optional backends.
+The OpenAPI schema is served at `/docs` outside production. See [architecture](docs/architecture.md) for the request flow.
 
 ## Architecture
 
-HTTP routes call use cases in `app.services`; infrastructure implements service ports and is wired through HTTP dependencies. Import contracts enforce these boundaries. The notes example includes a port, PostgreSQL adapter, and transaction; see [architecture](docs/architecture.md).
+HTTP routes call use cases in `app.services`; infrastructure implements service ports and is wired through HTTP dependencies. Import contracts enforce these boundaries. See [architecture](docs/architecture.md).
 
 ## Development
 
@@ -86,7 +69,7 @@ Source is in `docs/`. ProperDocs generates the API reference from public docstri
 
 ## Versioning & Changelog
 
-This template uses [Conventional Commits](https://www.conventionalcommits.org/) enforced by a `commit-msg` pre-commit hook.
+This project uses [Conventional Commits](https://www.conventionalcommits.org/) enforced by a `commit-msg` pre-commit hook.
 
 ```bash
 uv run cz bump
@@ -99,36 +82,30 @@ Bump type is inferred automatically: `fix:` → patch, `feat:` → minor, `feat!
 
 ## Configuration
 
-`app.config.Settings` defines defaults in code and reads `APP_*` environment variables and `.env`. Storage settings are nested with `__`, for example `APP_POSTGRES_ORM__DSN`; a backend is enabled when its DSN (or ClickHouse host) is set. Secrets are `SecretStr` values; see [Credentials](#credentials). CORS defaults to no browser origins and trusted hosts default to localhost; add your external hostname to `APP_ALLOWED_HOSTS`. OpenAPI docs are disabled when `APP_ENVIRONMENT=production` unless `APP_DOCS_ENABLED=true`. See [.env.example](.env.example) and the generated configuration page in the documentation site.
+`app.config.Settings` defines defaults in code and reads `APP_*` environment variables and `.env`. Storage settings are nested with `__`, for example `APP_POSTGRES_ORM__DSN`; the database is enabled when its DSN is set. Secrets are `SecretStr` values; see [Credentials](#credentials). CORS defaults to no browser origins and trusted hosts default to localhost; add your external hostname to `APP_ALLOWED_HOSTS`. OpenAPI docs are disabled when `APP_ENVIRONMENT=production` unless `APP_DOCS_ENABLED=true`. See [.env.example](.env.example) and the generated configuration page in the documentation site.
 
 ## Credentials
 
-Secret settings are `SecretStr` values, masked in logs and reprs. Set them in the untracked `.env` or in your deployment secret store, never in the repository. Each storage backend is enabled by its connection setting; install the matching extra first.
+Secret settings are `SecretStr` values, masked in logs and reprs. Set them in the untracked `.env` or in your deployment secret store, never in the repository.
 
 | Variable | How to obtain it |
 | --- | --- |
 | `APP_POSTGRES_ORM__DSN` | SQLAlchemy URL of a PostgreSQL database, `postgresql+psycopg://USER:PASSWORD@HOST:5432/DB`. Create the role and database (`CREATE ROLE ... LOGIN PASSWORD '...'`; `CREATE DATABASE ... OWNER ...`), or use the managed provider's connection string with the `+psycopg` driver. Also used by Alembic migrations |
-| `APP_POSTGRES_RAW__DSN` | libpq DSN of a PostgreSQL database, `postgresql://USER:PASSWORD@HOST:5432/DB`, created the same way |
-| `APP_CLICKHOUSE__PASSWORD` | Password of the ClickHouse user named in `APP_CLICKHOUSE__USERNAME`; set it with `ALTER USER ... IDENTIFIED BY '...'` or copy it from the managed service |
-| `APP_MONGODB__DSN` | MongoDB connection string, `mongodb://USER:PASSWORD@HOST:27017/DB`; create the user with `db.createUser()` or copy the string from Atlas (Connect → Drivers) |
-| `APP_REDIS__DSN` | Redis URL, `redis://:PASSWORD@HOST:6379/0` (`rediss://` for TLS); the password is the server's `requirepass` or the managed service's access key |
 
-For local databases, `compose.dev.yml` profiles start services with the development credentials shown in `.env.example`. Do not reuse them in production. URL-encode special characters in passwords.
+For a local database, the `postgres` profile in `compose.dev.yml` starts PostgreSQL with the development credentials shown in `.env.example`. Do not reuse them in production. URL-encode special characters in passwords.
 
 ## Project Structure
 
 ```text
 src/app/services/       use cases, service types, errors, and ports for external services
-src/app/api/            HTTP routes, schemas, error handlers, auth and dependency wiring
-src/app/infra/storage/  optional client and repository adapters
+src/app/api/            HTTP routes, schemas, error handlers and dependency wiring
+src/app/infra/storage/  database client and repository adapters
 src/app/config/         Pydantic Settings with environment overrides and code defaults
 src/app/core/           logs, middleware, problem details, metrics, tracing
-migrations/             optional PostgreSQL ORM Alembic environment
+migrations/             Alembic environment
 compose.yml             production VPS service and migration job
-compose.dev.yml         development override with hot reload and database profiles
+compose.dev.yml         development override with hot reload and a PostgreSQL profile
 ```
-
-The `BackgroundTasks` example runs in process; queued work can be lost when the process stops.
 
 ## CI/CD
 
@@ -138,7 +115,7 @@ The `BackgroundTasks` example runs in process; queued work can be lost when the 
 
 ## Docker and Deployment
 
-For hot reload, optionally with local databases:
+For hot reload, optionally with a local database:
 
 ```bash
 cp .env.example .env
@@ -146,26 +123,7 @@ docker compose -f compose.yml -f compose.dev.yml up --build
 docker compose -f compose.yml -f compose.dev.yml --profile postgres up --build
 ```
 
-For a VPS, set `IMAGE_REF=ghcr.io/OWNER/REPO:0.1.0` and the production settings in `.env`, then run `docker compose pull && docker compose up -d`. Set the repository variable `UV_SYNC_EXTRAS` before tagging if the release image needs storage extras. The service binds to `127.0.0.1:8000` on the host. Put your reverse proxy in front of that address and **block `/metrics`** from public access. See the [deployment guide](docs/deployment.md).
-
-## Using This Template
-
-1. Select **Use this template** on GitHub and clone your new repository.
-2. Change the distribution name in `pyproject.toml` and `DISTRIBUTION` in `src/app/main.py`, the project title in README and `properdocs.yml`, `APP_NAME`, and the GitHub URLs. Rename the `app` package only if your project needs a unique import name, and then update `module-name`, imports, import-linter, coverage, MyPy, and documentation generation together.
-3. Choose storage extras, add your own API routers and models, and configure secrets in `.env` or your deployment secret store. Keep `.env` untracked.
-4. Configure GitHub Pages to use GitHub Actions. A `v*` tag runs CI (including a container smoke test), checks the tag against the project version, then publishes the docs and a GHCR image; manual release runs only build and scan the image. The VPS pull and Compose restart are manual.
-
-See the [renaming checklist](docs/notes.md#renaming-the-template) for every file that carries the project name.
-
-### Remove the Examples
-
-The examples are meant to be copied, then deleted. When your first real feature exists, remove:
-
-- greeting: `src/app/services/greeting.py`, `src/app/api/v1/examples.py`, its `include_router` line in `src/app/api/v1/__init__.py`, and the `/examples` assertions in `tests/api/test_app.py` and `tests/api/test_errors.py`
-- notes: `src/app/services/notes.py`, `src/app/infra/storage/notes.py`, `src/app/api/dependencies/notes.py`, `src/app/api/v1/notes.py`, its `include_router` line, `migrations/versions/0001_example_notes.py`, the `NoteRow` import in `migrations/env.py`, the note fakes in `tests/fakes.py`, `tests/contracts/note_unit_of_work.py`, the `test_notes.py` files under `tests/services/`, `tests/api/`, and `tests/infra/`, and the note tests in `tests/integration/`
-- the matching sections in `docs/architecture.md`, `docs/storage.md`, and `docs/getting_started.md`
-
-Then run `uv run poe check`.
+For a VPS, set `IMAGE_REF=ghcr.io/uye-ltd/proxy-service:0.1.0` and the production settings in `.env`, then run `docker compose pull && docker compose up -d`. The service binds to `127.0.0.1:8000` on the host. Put your reverse proxy in front of that address and **block `/metrics`** from public access. See the [deployment guide](docs/deployment.md).
 
 ## Author
 

@@ -54,7 +54,7 @@ jobs:
       - run: uv venv
       - run: >-
           uv pip install --resolution lowest-direct --group dev
-          -e ".[postgres-raw,postgres-orm,clickhouse,mongodb,redis]"
+          -e ".[postgres-orm]"
       - run: .venv/bin/pytest --no-cov -W default::DeprecationWarning
 
   integration:
@@ -111,19 +111,19 @@ jobs:
           context: .
           target: production
           load: true
-          tags: fastapi-app:ci
+          tags: proxy-service:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: fastapi-app:ci
+          image-ref: proxy-service:ci
           exit-code: "1"
           severity: CRITICAL,HIGH
           ignore-unfixed: true
       - name: Smoke-test the image
         run: |
           trap 'docker rm --force smoke >/dev/null 2>&1 || true' EXIT
-          docker run --detach --name smoke --publish 8000:8000 fastapi-app:ci
+          docker run --detach --name smoke --publish 8000:8000 proxy-service:ci
           if ! curl --silent --show-error --fail --output /dev/null \
               --retry 30 --retry-delay 1 --retry-connrefused --retry-all-errors \
               --header "Host: localhost" http://127.0.0.1:8000/live; then

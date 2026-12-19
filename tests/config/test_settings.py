@@ -30,22 +30,20 @@ def add_probe(application: FastAPI) -> None:
 
 def test_settings_use_code_defaults_and_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     defaults = load_settings()
-    assert defaults.name == "FastAPI App"
+    assert defaults.name == "Proxy Service"
     assert defaults.log_level == "INFO"
     assert defaults.postgres_orm is None
     assert defaults.allowed_hosts == ["localhost", "127.0.0.1"]
 
     monkeypatch.setenv("APP_NAME", "From environment")
-    monkeypatch.setenv("APP_CLICKHOUSE__HOST", "clickhouse")
-    monkeypatch.setenv("APP_CLICKHOUSE__PORT", "9000")
-    monkeypatch.setenv("APP_REDIS__DSN", "redis://user:hunter2@redis:6379/0")
+    monkeypatch.setenv("APP_POSTGRES_ORM__DSN", "postgresql+psycopg://user:hunter2@db/app")
+    monkeypatch.setenv("APP_POSTGRES_ORM__POOL_SIZE", "3")
     configured = load_settings()
 
     assert configured.name == "From environment"
-    assert configured.clickhouse is not None
-    assert configured.clickhouse.port == 9000
-    assert configured.redis is not None
-    assert configured.redis.dsn.get_secret_value().endswith("@redis:6379/0")
+    assert configured.postgres_orm is not None
+    assert configured.postgres_orm.pool_size == 3
+    assert configured.postgres_orm.dsn.get_secret_value().endswith("@db/app")
     assert "hunter2" not in repr(configured)
 
 

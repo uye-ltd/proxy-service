@@ -1,8 +1,7 @@
-site_name: fastapi-template
-site_url: https://rwrotson.github.io/fastapi-template/
-site_description: A production-ready FastAPI application template
-repo_url: https://github.com/rwrotson/fastapi-template
-repo_name: rwrotson/fastapi-template
+site_name: proxy-service
+site_description: Internal service that stores and serves proxies
+repo_url: https://github.com/uye-ltd/proxy-service
+repo_name: uye-ltd/proxy-service
 edit_uri: edit/main/docs/
 
 exclude_docs: |

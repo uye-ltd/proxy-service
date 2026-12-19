@@ -1,5 +1,5 @@
 x-app: &app
-  image: ${IMAGE_REF:-fastapi-app:dev}
+  image: ${IMAGE_REF:-proxy-service:dev}
   init: true
   env_file: .env
   read_only: true

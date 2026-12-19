@@ -1,15 +1,15 @@
 # PROJECT ----------------------------------------------------------------------
 [project]
-name = "fastapi-app"
+name = "proxy-service"
 version = "0.1.0"
-description = "Production-ready FastAPI application template"
+description = "Stores proxies and proxy groups and serves them to internal services"
 authors = [{ name = "Igor Lashkov", email = "rwrotson@yandex.ru" }]
 maintainers = []
 license = "MIT"
 license-files = ["LICENSE"]
 readme = "README.md"
 requires-python = ">=3.14"
-keywords = ["fastapi", "template", "api", "uv", "docker"]
+keywords = ["fastapi", "proxy", "api"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Framework :: FastAPI",
@@ -32,27 +32,14 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/rwrotson/fastapi-template"
-Documentation = "https://rwrotson.github.io/fastapi-template"
-Changelog = "https://github.com/rwrotson/fastapi-template/blob/main/CHANGELOG.md"
+Repository = "https://github.com/uye-ltd/proxy-service"
+Changelog = "https://github.com/uye-ltd/proxy-service/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-postgres-raw = [
-    "psycopg[binary,pool]>=3.3.6",
-]
 postgres-orm = [
     "sqlalchemy[asyncio]>=2.1.4",
     "psycopg[binary]>=3.3.6",
     "alembic>=1.20.0",
-]
-clickhouse = [
-    "clickhouse-connect[async]>=1.10.0",
-]
-mongodb = [
-    "pymongo>=4.18.3",
-]
-redis = [
-    "redis>=8.1.0",
 ]
 
 [dependency-groups]
@@ -91,7 +78,6 @@ build-backend = "uv_build"
 # Security floors for transitive dependencies.
 constraint-dependencies = [
     "certifi>=2026.10.18",
-    "dnspython>=2.9.2",
     "filelock>=4.2.1",
     "urllib3>=2.8.0",
     "virtualenv>=21.14.10",
@@ -276,10 +262,6 @@ forbidden_modules = [
     "pydantic_settings",
     "sqlalchemy",
     "psycopg",
-    "psycopg_pool",
-    "redis",
-    "pymongo",
-    "clickhouse_connect",
     "app.api",
     "app.infra",
     "app.core",
@@ -315,7 +297,7 @@ exhaustive = true
 name = "Service modules layers"
 type = "layers"
 containers = ["app.services"]
-layers = ["notes | greeting", "errors"]
+layers = ["errors"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -329,14 +311,7 @@ exhaustive = true
 name = "API dependency providers layers"
 type = "layers"
 containers = ["app.api.dependencies"]
-layers = ["config | notes", "storage", "container"]
-exhaustive = true
-
-[[tool.importlinter.contracts]]
-name = "API v1 routers are independent"
-type = "layers"
-containers = ["app.api.v1"]
-layers = ["auth | examples | notes"]
+layers = ["config", "storage", "container"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -350,7 +325,7 @@ exhaustive = true
 name = "Storage modules layers"
 type = "layers"
 containers = ["app.infra.storage"]
-layers = ["clickhouse | mongodb | notes | postgres_orm | postgres_raw | redis", "base | models"]
+layers = ["postgres_orm", "base | models"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -358,17 +333,12 @@ name = "Transitive dependencies are not imported directly"
 type = "forbidden"
 source_modules = ["app"]
 forbidden_modules = [
-    "aiohappyeyeballs",
-    "aiohttp",
-    "aiosignal",
     "annotated_doc",
     "annotated_types",
     "anyio",
     "argcomplete",
     "asgiref",
     "ast_serialize",
-    "attr",
-    "attrs",
     "babel",
     "backrefs",
     "certifi",
@@ -382,11 +352,9 @@ forbidden_modules = [
     "decli",
     "deprecated",
     "distlib",
-    "dns",
     "dotenv",
     "execnet",
     "filelock",
-    "frozenlist",
     "ghp_import",
     "google",
     "greenlet",
@@ -401,7 +369,6 @@ forbidden_modules = [
     "jinja2",
     "jsmin",
     "librt",
-    "lz4",
     "mako",
     "markdown",
     "markdown_it",
@@ -412,7 +379,6 @@ forbidden_modules = [
     "mkdocs_autorefs",
     "mkdocs_get_deps",
     "mkdocstrings_handlers",
-    "multidict",
     "mypy_extensions",
     "nodeenv",
     "packaging",
@@ -422,7 +388,6 @@ forbidden_modules = [
     "platformdirs",
     "pluggy",
     "prompt_toolkit",
-    "propcache",
     "pydantic_core",
     "pygments",
     "pymdownx",
@@ -443,7 +408,6 @@ forbidden_modules = [
     "wrapt",
     "yaml",
     "yaml_env_tag",
-    "yarl",
 ]
 # Direct dependencies import them internally.
 allow_indirect_imports = true

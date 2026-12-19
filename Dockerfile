@@ -9,7 +9,7 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=0 PYTHONUNBUFFER
 
 # Keep dependency installation cached across source-only changes.
 FROM base AS builder
-ARG UV_SYNC_EXTRAS=""
+ARG UV_SYNC_EXTRAS="--extra postgres-orm"
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
@@ -34,7 +34,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/app/src", "--no-access-log"]
 
 FROM ${PYTHON_IMAGE} AS production
-LABEL org.opencontainers.image.description="FastAPI service" \
+LABEL org.opencontainers.image.description="Internal proxy registry" \
       org.opencontainers.image.licenses="MIT"
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
