@@ -10,9 +10,11 @@ import structlog
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.api.dependencies.registry import get_checker, get_unit_of_work_factory
 from app.config import Settings
 from app.infra.storage import base
 from app.main import create_app
+from tests.fakes import FakeChecker, FakeUnitOfWork
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -68,6 +70,22 @@ def client(app: FastAPI) -> Iterator[TestClient]:
     """Run an application lifespan for HTTP tests."""
     with TestClient(app, base_url="http://localhost") as test_client:
         yield test_client
+
+
+@pytest.fixture
+def registry(app: FastAPI) -> FakeUnitOfWork:
+    """Replace the database with a shared in-memory registry."""
+    unit_of_work = FakeUnitOfWork()
+    app.dependency_overrides[get_unit_of_work_factory] = lambda: lambda: unit_of_work
+    return unit_of_work
+
+
+@pytest.fixture
+def checker(app: FastAPI) -> FakeChecker:
+    """Replace the network check with a fixed successful result."""
+    fake = FakeChecker()
+    app.dependency_overrides[get_checker] = lambda: fake
+    return fake
 
 
 @pytest.fixture

@@ -9,7 +9,13 @@ from starlette.exceptions import HTTPException
 from starlette.responses import Response
 
 from app.core.problems import PROBLEM_MEDIA_TYPE, Problem, problem_response
-from app.services.errors import ConflictError, InvalidInputError, NotFoundError, ServiceError
+from app.services.errors import (
+    ConflictError,
+    InvalidInputError,
+    NotFoundError,
+    ServiceError,
+    UnavailableError,
+)
 
 
 def problem_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
@@ -52,6 +58,7 @@ ERROR_STATUS: Final[Mapping[type[ServiceError], int]] = {
     NotFoundError: 404,
     ConflictError: 409,
     InvalidInputError: 422,
+    UnavailableError: 503,
 }
 
 

@@ -1,5 +1,6 @@
 from collections.abc import Awaitable, Callable, Collection, Iterable
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from types import TracebackType
 from typing import Self
 from unittest.mock import AsyncMock
@@ -7,7 +8,15 @@ from uuid import UUID
 
 from app.infra.storage.base import StorageHandle
 from app.services.groups import DuplicateGroupError
-from app.services.models import CheckResult, Group, GroupSummary, Identity, Proxy, ProxyFilter
+from app.services.models import (
+    CheckResult,
+    Endpoint,
+    Group,
+    GroupSummary,
+    Identity,
+    Proxy,
+    ProxyFilter,
+)
 from app.services.proxies import DuplicateProxyError
 
 
@@ -168,6 +177,20 @@ class FakeUnitOfWork:
         staged = self._staged.copy()
         self.state.proxies, self.state.groups = staged.proxies, staged.groups
         self.commits += 1
+
+
+class FakeChecker:
+    """Return a fixed result and record the checked endpoints."""
+
+    def __init__(self, result: CheckResult | None = None) -> None:
+        self.result = result or CheckResult(
+            "ok", datetime(2026, 12, 1, tzinfo=UTC), 42, "203.0.113.7"
+        )
+        self.checked: list[Endpoint] = []
+
+    async def check(self, endpoint: Endpoint) -> CheckResult:
+        self.checked.append(endpoint)
+        return self.result
 
 
 def make_handle(

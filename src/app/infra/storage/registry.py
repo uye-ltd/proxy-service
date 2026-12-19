@@ -20,13 +20,15 @@ from sqlalchemy import (
     select,
     update,
 )
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column, relationship, selectinload
 
 from app.core.metrics import observe_database_operation
 from app.infra.crypto import PasswordCipher
 from app.infra.storage.models import Base
+from app.services.errors import UnavailableError
 from app.services.groups import DuplicateGroupError
 from app.services.models import (
     CheckError,
@@ -406,6 +408,8 @@ class PostgresUnitOfWork:
         session, self._session = self._session, None
         if session is not None:
             await session.close()
+        if isinstance(exc, (OperationalError, InterfaceError, PoolTimeoutError)):
+            raise UnavailableError("The database is unavailable") from exc
 
     async def commit(self) -> None:
         """Commit the active transaction and record its metrics."""

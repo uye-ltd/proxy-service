@@ -2,7 +2,7 @@ import re
 from collections.abc import Iterator
 from typing import Literal
 
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, HttpUrl, SecretStr, field_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -15,6 +15,19 @@ class PostgresOrmSettings(BaseModel):
     max_overflow: int = Field(default=10, ge=0, description="Extra connections above pool_size")
     pool_timeout: float = Field(default=10.0, gt=0, description="Seconds to wait for a pooled one")
     connect_timeout: int = Field(default=5, gt=0, description="Seconds to establish a connection")
+
+
+class CheckSettings(BaseModel):
+    """Availability checks that request an address through every enabled proxy."""
+
+    enabled: bool = Field(default=True, description="Check enabled proxies in the background")
+    url: HttpUrl = Field(
+        default=HttpUrl("https://api.ipify.org"),
+        description="Service that returns the caller's IP address as plain text",
+    )
+    interval: float = Field(default=300.0, gt=0, description="Seconds between check runs")
+    timeout: float = Field(default=10.0, gt=0, description="Seconds allowed for one check")
+    concurrency: int = Field(default=20, ge=1, description="Proxies checked at the same time")
 
 
 class Settings(BaseSettings):
@@ -81,6 +94,7 @@ class Settings(BaseSettings):
         default=None,
         description="Key for stored proxy passwords, 64 hex characters; required with a database",
     )
+    check: CheckSettings = Field(default_factory=CheckSettings)
     postgres_orm: PostgresOrmSettings | None = None
 
     @field_validator("encryption_key")

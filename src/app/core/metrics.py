@@ -35,6 +35,16 @@ DATABASE_DURATION: Final[Histogram] = Histogram(
     ["backend", "operation"],
 )
 
+PROXY_CHECKS: Final[Counter] = Counter(
+    "app_proxy_checks_total",
+    "Proxy checks by result: ok or a failure category",
+    ["result"],
+)
+PROXY_CHECK_DURATION: Final[Histogram] = Histogram(
+    "app_proxy_check_duration_seconds",
+    "Duration of proxy checks",
+)
+
 
 @asynccontextmanager
 async def observe_database_operation(backend: str, operation: str) -> AsyncIterator[None]:

@@ -30,6 +30,7 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.45.1",
     "opentelemetry-instrumentation-fastapi>=0.66b2",
     "cryptography>=46.0.0",
+    "httpx2[socks]>=2.13.1",
 ]
 
 [project.urls]
@@ -46,7 +47,6 @@ postgres-orm = [
 [dependency-groups]
 dev = [
     "commitizen>=4.19.2",
-    "httpx2>=2.13.1",
     "import-linter>=2.15",
     "mypy>=2.4.0",
     "poethepoet>=0.48.0",
@@ -264,6 +264,7 @@ forbidden_modules = [
     "sqlalchemy",
     "psycopg",
     "cryptography",
+    "httpx2",
     "app.api",
     "app.infra",
     "app.core",
@@ -292,14 +293,14 @@ forbidden_modules = ["app.api", "app.services", "app.infra"]
 name = "Application layers"
 type = "layers"
 containers = ["app"]
-layers = ["main", "api", "container", "infra", "services | core | config"]
+layers = ["main", "api | worker", "container", "infra", "services | core | config"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
 name = "Service modules layers"
 type = "layers"
 containers = ["app.services"]
-layers = ["proxy_import", "groups | proxies", "ports", "models", "errors"]
+layers = ["checks | proxy_import", "groups | proxies", "ports", "models", "errors"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -327,7 +328,7 @@ exhaustive = true
 name = "Infrastructure modules layers"
 type = "layers"
 containers = ["app.infra"]
-layers = ["storage", "crypto"]
+layers = ["proxy_checker | storage", "crypto"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -407,6 +408,7 @@ forbidden_modules = [
     "requests",
     "rich",
     "six",
+    "socksio",
     "termcolor",
     "tomlkit",
     "truststore",

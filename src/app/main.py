@@ -1,5 +1,7 @@
+import asyncio
+import contextvars
 from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from importlib.metadata import version
 from typing import Final, TypedDict
 
@@ -22,7 +24,9 @@ from app.core.logging import configure_logging
 from app.core.middleware import RequestMiddleware
 from app.core.telemetry import configure_tracing
 from app.infra.crypto import PasswordCipher
+from app.infra.proxy_checker import HttpProxyChecker
 from app.infra.storage.base import StorageManager
+from app.worker import run_checks
 
 DISTRIBUTION: Final[str] = "proxy-service"
 
@@ -47,6 +51,13 @@ def create_cipher(settings: Settings) -> PasswordCipher | None:
     return None
 
 
+async def cancel(task: asyncio.Task[None]) -> None:
+    """Stop a background task and wait until it has released its resources."""
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build an application with isolated settings and storage lifecycle."""
     config = settings if settings is not None else load_settings()
@@ -66,8 +77,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
                 await storage.open(config)
                 cleanup.push_async_callback(storage.close)
+
+                checker = HttpProxyChecker(str(config.check.url), config.check.timeout)
+                container = AppContainer(config, storage, checker, cipher)
+                if config.check.enabled and config.postgres_orm is not None:
+                    # A fresh context keeps request IDs out of the task's logs.
+                    context = contextvars.Context()
+                    task = asyncio.create_task(run_checks(container), context=context)
+                    cleanup.push_async_callback(cancel, task)
+
                 structlog.get_logger().info("application_started", environment=config.environment)
-                yield {"container": AppContainer(config, storage, cipher)}
+                yield {"container": container}
         finally:
             structlog.get_logger().info("application_stopped")
 

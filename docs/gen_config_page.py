@@ -74,10 +74,11 @@ for name, field in Settings.model_fields.items():
     if section is None:
         continue
     lines += ["", f"## `{name}`", "", (section.__doc__ or "").strip(), ""]
-    lines += [
-        "Enabled when its required value is set. Install the `postgres-orm` extra first.",
-        "",
-    ]
+    if field.default is None:
+        lines += [
+            "Enabled when its required value is set. Install the `postgres-orm` extra first.",
+            "",
+        ]
     lines += table(env_fields(section, f"{PREFIX}{name.upper()}__"))
 
 lines += [

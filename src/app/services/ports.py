@@ -3,7 +3,15 @@ from types import TracebackType
 from typing import Protocol, Self
 from uuid import UUID
 
-from app.services.models import CheckResult, Group, GroupSummary, Identity, Proxy, ProxyFilter
+from app.services.models import (
+    CheckResult,
+    Endpoint,
+    Group,
+    GroupSummary,
+    Identity,
+    Proxy,
+    ProxyFilter,
+)
 
 
 class ProxyRepository(Protocol):
@@ -99,6 +107,14 @@ class UnitOfWork(Protocol):
 
     async def commit(self) -> None:
         """Persist changes made in this unit of work."""
+        ...
+
+
+class ProxyChecker(Protocol):
+    """Test whether a proxy can carry requests."""
+
+    async def check(self, endpoint: Endpoint) -> CheckResult:
+        """Return the outcome; an unusable proxy is a result, not an exception."""
         ...
 
 

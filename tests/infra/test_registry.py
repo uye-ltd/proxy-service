@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 from prometheus_client import REGISTRY
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import ClauseElement
 
@@ -17,6 +17,7 @@ from app.infra.storage.registry import (
     PostgresUnitOfWork,
     ProxyRow,
 )
+from app.services.errors import UnavailableError
 from app.services.groups import DuplicateGroupError
 from app.services.models import CheckResult, Group, Proxy, ProxyFilter
 from app.services.proxies import DuplicateProxyError
@@ -169,6 +170,17 @@ async def test_group_writes() -> None:
     with_member = make_session(proxy_id)
     await PostgresGroupRepository(with_member).update(group, {proxy_id})
     assert with_member.execute.call_args.args[1] == [{"proxy_id": proxy_id, "group_id": group.id}]
+
+
+async def test_lost_connection_is_reported_as_unavailable() -> None:
+    session = make_session()
+    session.get.side_effect = OperationalError("SELECT", {}, Exception("connection refused"))
+
+    with pytest.raises(UnavailableError):
+        async with PostgresUnitOfWork(MagicMock(return_value=session), CIPHER) as unit_of_work:
+            await unit_of_work.groups.get(uuid4())
+
+    session.close.assert_awaited_once_with()
 
 
 async def test_unit_of_work_owns_one_session_at_a_time() -> None:
