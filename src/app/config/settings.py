@@ -37,9 +37,35 @@ class CheckSettings(BaseModel):
 class GatewaySettings(BaseModel):
     """Forward proxy that gives every proxy group its own port."""
 
+    enabled: bool = Field(default=True, description="Open the gateway ports of proxy groups")
+    host: str = Field(
+        default="127.0.0.1",
+        description="Address to listen on; the production image sets 0.0.0.0",
+    )
     public_host: str = Field(
         default="proxy-service",
         description="Host name of the gateway in the addresses shown to consumers",
+    )
+    refresh_interval: float = Field(
+        default=5.0,
+        gt=0,
+        description="Seconds between reloads of groups and proxies from the database",
+    )
+    connect_timeout: float = Field(
+        default=10.0,
+        gt=0,
+        description="Seconds allowed to reach a proxy, and then to reach the target through it",
+    )
+    idle_timeout: float = Field(
+        default=300.0,
+        gt=0,
+        description="Seconds without traffic after which a connection is closed",
+    )
+    attempts: int = Field(default=3, ge=1, description="Proxies tried for one connection")
+    cooldown: float = Field(
+        default=60.0,
+        ge=0,
+        description="Seconds during which a proxy that failed is tried last",
     )
 
 

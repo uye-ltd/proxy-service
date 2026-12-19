@@ -1,6 +1,6 @@
 import asyncio
 import contextvars
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from importlib.metadata import version
 from typing import Final, TypedDict
@@ -28,7 +28,9 @@ from app.infra.proxy_checker import HttpProxyChecker
 from app.infra.storage.base import StorageManager
 from app.web import STATIC
 from app.web import router as web_router
-from app.worker import run_checks
+from app.worker import run_checks, run_gateway
+
+type Worker = Callable[[AppContainer], Coroutine[object, object, None]]
 
 DISTRIBUTION: Final[str] = "proxy-service"
 
@@ -51,6 +53,18 @@ def create_cipher(settings: Settings) -> PasswordCipher | None:
     if settings.postgres_orm is not None:
         raise RuntimeError("APP_ENCRYPTION_KEY is required when APP_POSTGRES_ORM__DSN is set")
     return None
+
+
+def enabled_workers(settings: Settings) -> list[Worker]:
+    """Select the background tasks; all of them need the database."""
+    if settings.postgres_orm is None:
+        return []
+    workers: list[Worker] = []
+    if settings.gateway.enabled:
+        workers.append(run_gateway)
+    if settings.check.enabled:
+        workers.append(run_checks)
+    return workers
 
 
 async def cancel(task: asyncio.Task[None]) -> None:
@@ -82,10 +96,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
                 checker = HttpProxyChecker(str(config.check.url), config.check.timeout)
                 container = AppContainer(config, storage, checker, cipher)
-                if config.check.enabled and config.postgres_orm is not None:
+                for worker in enabled_workers(config):
                     # A fresh context keeps request IDs out of the task's logs.
                     context = contextvars.Context()
-                    task = asyncio.create_task(run_checks(container), context=context)
+                    task = asyncio.create_task(worker(container), context=context)
                     cleanup.push_async_callback(cancel, task)
 
                 structlog.get_logger().info("application_started", environment=config.environment)

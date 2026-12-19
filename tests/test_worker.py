@@ -1,16 +1,17 @@
 import asyncio
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from app import main, worker
-from app.config import CheckSettings, PostgresOrmSettings, Settings
+from app.config import CheckSettings, GatewaySettings, PostgresOrmSettings, Settings
 from app.container import AppContainer
+from app.infra.gateway.server import Gateway
 from app.infra.storage.base import StorageManager
 from app.main import create_app
-from app.worker import run_checks
+from app.worker import run_checks, run_gateway
 from tests.fakes import FakeChecker, make_handle
 
 
@@ -37,7 +38,7 @@ async def test_failed_run_does_not_stop_the_worker(monkeypatch: pytest.MonkeyPat
 
 
 @pytest.mark.parametrize(("enabled", "with_database"), [(True, True), (False, True), (True, False)])
-def test_lifespan_runs_the_worker_only_with_a_database(
+def test_lifespan_runs_the_workers_only_with_a_database(
     monkeypatch: pytest.MonkeyPatch,
     fake_backends: AsyncMock,
     *,
@@ -57,17 +58,50 @@ def test_lifespan_runs_the_worker_only_with_a_database(
         events.append("closed")
 
     monkeypatch.setattr(main, "run_checks", record)
+    monkeypatch.setattr(main, "run_gateway", record)
     fake_backends.return_value = make_handle(object(), close=close)
     orm = PostgresOrmSettings(dsn=SecretStr("postgresql+psycopg://localhost"))
     settings = Settings(
         environment="test",
         encryption_key=SecretStr("ab" * 32),
         check=CheckSettings(enabled=enabled),
+        gateway=GatewaySettings(enabled=enabled),
         postgres_orm=orm if with_database else None,
     )
 
     with TestClient(create_app(settings), base_url="http://localhost") as client:
         client.get("/live")
 
-    worker_events = ["started", "stopped"] if enabled and with_database else []
+    worker_events = (
+        ["started", "started", "stopped", "stopped"] if enabled and with_database else []
+    )
     assert events == worker_events + (["closed"] if with_database else [])
+
+
+async def test_gateway_keeps_its_routes_during_an_outage(monkeypatch: pytest.MonkeyPatch) -> None:
+    recovered = asyncio.Event()
+    log = MagicMock()
+    apply, close = AsyncMock(), AsyncMock()
+
+    async def load(*_: object) -> list[object]:
+        if loads.await_count in {2, 3}:
+            raise ConnectionError("database is down")
+        if loads.await_count == 4:
+            recovered.set()
+        return []
+
+    loads = AsyncMock(side_effect=load)
+    monkeypatch.setattr(worker, "load_routes", loads)
+    monkeypatch.setattr(worker, "logger", log)
+    monkeypatch.setattr(AppContainer, "unit_of_work_factory", AsyncMock(return_value=MagicMock()))
+    monkeypatch.setattr(Gateway, "apply", apply)
+    monkeypatch.setattr(Gateway, "close", close)
+    settings = Settings(environment="test", gateway=GatewaySettings(refresh_interval=0.001))
+
+    task = asyncio.create_task(run_gateway(AppContainer(settings, StorageManager(), FakeChecker())))
+    await recovered.wait()
+    await main.cancel(task)
+
+    assert apply.await_count == loads.await_count - 2
+    log.exception.assert_called_once_with("gateway_refresh_failed")
+    close.assert_awaited_once_with()

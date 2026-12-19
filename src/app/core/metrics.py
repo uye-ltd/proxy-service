@@ -45,6 +45,21 @@ PROXY_CHECK_DURATION: Final[Histogram] = Histogram(
     "Duration of proxy checks",
 )
 
+GATEWAY_CONNECTIONS: Final[Counter] = Counter(
+    "app_gateway_connections_total",
+    "Finished gateway connections by client protocol and result",
+    ["protocol", "result"],
+)
+GATEWAY_ATTEMPTS: Final[Counter] = Counter(
+    "app_gateway_attempts_total",
+    "Attempts to use a proxy for a gateway connection by result",
+    ["result"],
+)
+GATEWAY_ACTIVE: Final[Gauge] = Gauge(
+    "app_gateway_connections_active",
+    "Gateway connections currently open",
+)
+
 
 @asynccontextmanager
 async def observe_database_operation(backend: str, operation: str) -> AsyncIterator[None]:

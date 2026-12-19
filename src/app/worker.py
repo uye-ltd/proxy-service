@@ -3,7 +3,9 @@ import asyncio
 import structlog
 
 from app.container import AppContainer
+from app.infra.gateway.server import Gateway
 from app.services.checks import check_enabled_proxies
+from app.services.routing import load_routes
 
 logger = structlog.get_logger()
 
@@ -19,3 +21,24 @@ async def run_checks(container: AppContainer) -> None:
         except Exception:
             logger.exception("proxy_checks_failed")
         await asyncio.sleep(settings.interval)
+
+
+async def run_gateway(container: AppContainer) -> None:
+    """Serve proxy groups until cancelled; without a database the last known routes stay."""
+    settings = container.settings.gateway
+    gateway = Gateway(settings)
+    failing = False
+    try:
+        while True:
+            try:
+                factory = await container.unit_of_work_factory()
+                await gateway.apply(await load_routes(factory()))
+                failing = False
+            except Exception:
+                # A long outage is logged once, not after every interval.
+                if not failing:
+                    logger.exception("gateway_refresh_failed")
+                failing = True
+            await asyncio.sleep(settings.refresh_interval)
+    finally:
+        await gateway.close()
