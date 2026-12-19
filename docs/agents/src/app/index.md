@@ -11,7 +11,7 @@ The application package, split into layers. Details: [docs/architecture.md](../.
 | core | `src/app/core/` | Logging, middleware, problem details, metrics, tracing |
 | config | `src/app/config/` | Pydantic Settings and environment loading |
 
-- `src/app/main.py` and `src/app/container.py` compose the layers, and `src/app/worker.py` runs background checks during the lifespan; `main.py` is covered by the [api page](api/index.md).
+- `src/app/main.py` and `src/app/container.py` compose the layers, and `src/app/worker.py` runs the gateway and background checks during the lifespan; `main.py` is covered by the [api page](api/index.md).
 - Dependencies follow HTTP → services ← infrastructure; infrastructure implements ports defined in services. `uv run poe lint-imports` enforces the rules.
 - Services never import FastAPI, settings, or database drivers. Infrastructure never imports HTTP code.
 - Expected failures raise a `ServiceError` subclass from services; `src/app/api/errors.py` renders them as RFC 9457 problem details.

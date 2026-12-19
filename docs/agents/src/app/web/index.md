@@ -14,4 +14,4 @@ The admin interface: server-rendered Jinja2 pages with HTMX, served under `/admi
 ## Decisions
 
 - The interface has no login: access is limited by the network (see [deployment](../../../../deployment.md)).
-- Proxy passwords are not shown in the interface; the consumer API returns them.
+- Proxy passwords leave the service only as logins to the proxies; neither the interface nor the API shows them.

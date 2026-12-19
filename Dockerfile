@@ -34,7 +34,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/app/src", "--no-access-log"]
 
 FROM ${PYTHON_IMAGE} AS production
-LABEL org.opencontainers.image.description="Internal proxy registry" \
+LABEL org.opencontainers.image.description="Internal forward proxy over a pool of external proxies" \
       org.opencontainers.image.licenses="MIT"
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
@@ -48,9 +48,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip uninstall --yes --root-user-action=ignore pip \
     && useradd --system --uid 10001 --no-create-home appuser
-ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    APP_GATEWAY__HOST=0.0.0.0
 USER 10001
-EXPOSE 8000
+EXPOSE 8000 8080-8199
 HEALTHCHECK --interval=30s --timeout=3s --start-period=30s \
   CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/live', timeout=2)"]
 ENTRYPOINT ["/app/entrypoint.sh"]

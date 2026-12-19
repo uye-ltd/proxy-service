@@ -2,7 +2,7 @@
 [project]
 name = "proxy-service"
 version = "0.1.0"
-description = "Stores proxies and proxy groups and serves them to internal services"
+description = "Internal forward proxy over a pool of external proxies"
 authors = [{ name = "Igor Lashkov", email = "rwrotson@yandex.ru" }]
 maintainers = []
 license = "MIT"

@@ -6,7 +6,7 @@ HTTP routers, wire schemas, error handlers, and dependency wiring.
 - `src/app/api/health.py` provides `/live` and dependency-aware `/ready`. `/live` never touches storage.
 - Versioned routers and wire schemas live in `src/app/api/v1/` and are aggregated in `api/v1/__init__.py` (`/api/v1`). Keep routes thin: validate input, call a use case, map the result.
 - Raise service errors instead of catching them; `src/app/api/errors.py` renders them as RFC 9457 problem details through the `ERROR_STATUS` table (one line per error kind). Declare per-operation error contracts with `problem_responses()`, for example `problem_responses(404)`.
-- `src/app/api/dependencies/` wires adapters: `get_container`, `get_config`, `Registry` (unit of work), `RegistryFactory`, and `Checker`. A missing or unavailable backend yields a 503 problem response.
+- `src/app/api/dependencies/` wires adapters: `get_container`, `Config` (settings), `Registry` (unit of work), `RegistryFactory`, and `Checker`. A missing or unavailable backend yields a 503 problem response.
 - Routers import services and wire schemas, never infrastructure modules directly (the dependency layer does).
 - Test status codes, response schemas, problem details, and behavior when an optional backend is absent. See the [test guide](../../../tests/index.md).
 

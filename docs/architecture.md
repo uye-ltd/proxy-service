@@ -7,7 +7,7 @@
 | Services | `app/services/` | Use cases, their transport-independent types, errors, and ports (`Protocol` interfaces) | Services and Python standard library |
 | Admin interface | `app/web/` | Server-rendered pages, forms, same-origin check | API dependencies and services |
 | HTTP interface | `app/api/v1/`, `app/api/errors.py` and other routers | Pydantic wire schemas, status codes, error mapping and thin HTTP handlers | Services and result types |
-| Infrastructure | `app/infra/` (`storage/` for the current clients) | External clients, connection lifecycle, readiness, and concrete adapters for service ports | Service ports, types, and configuration |
+| Infrastructure | `app/infra/` (`storage/` for the current clients, `gateway/` for the forward proxy) | External clients, connection lifecycle, readiness, and concrete adapters for service ports | Service ports, types, and configuration |
 | Composition | `app/main.py`, `app/container.py`, and `app/api/dependencies/` | Build the FastAPI app and connect HTTP dependencies to concrete adapters | All layers as needed |
 | Configuration | `app/config/` | Typed Pydantic Settings, environment loading, and code defaults | No business-layer dependency |
 | Shared operational support | `app/core/` | Logging, ASGI middleware, problem details, metrics, and tracing | No business-layer, HTTP-router, or infrastructure dependency |
@@ -39,6 +39,30 @@ Import-linter checks these boundaries with `uv run poe lint-imports`; contracts 
 `app/worker.py` runs `check_enabled_proxies()` at startup and then every `APP_CHECK__INTERVAL` seconds when a database is configured. `HttpProxyChecker` requests `APP_CHECK__URL`, a service that returns the caller's IP address, through each proxy. The check button uses the same checker for one proxy, enabled or not. No transaction is open during a network request. A failed run, for example while the database is down, is logged and repeated after the interval.
 
 Checks connect to the configured proxy addresses and send their credentials there. Failures are stored as categories (`timeout`, `proxy`, `connection`, `response`); exception texts are neither stored nor logged because they can contain addresses or credentials.
+
+## Gateway
+
+`run_gateway()` in `app/worker.py` loads the groups and their enabled proxies every `APP_GATEWAY__REFRESH_INTERVAL` seconds and opens or closes ports to match. While the database is unavailable, the last loaded routes stay in use. Open connections survive a port change but not a restart of the service.
+
+| Module of `app/infra/gateway/` | Responsibility |
+| --- | --- |
+| `server.py` | Listeners, failover, metrics, and logs |
+| `upstream.py` | Connections through HTTP, HTTPS, and SOCKS5 proxies |
+| `protocol.py` | Requests from clients and error replies |
+| `relay.py` | Copying bytes, the idle timeout, and closing connections |
+
+The first byte of a connection selects SOCKS5 or HTTP. `CONNECT` and SOCKS5 open a tunnel. A plain `http://` request carries one exchange per connection, and its connection headers are removed. UDP, and therefore HTTP/3, is not supported.
+
+`Rotation` in `app/services/routing.py` takes turns between the proxies of a group. Proxies that failed their latest check or a recent connection come last, so they are used only when nothing else works. One connection tries up to `APP_GATEWAY__ATTEMPTS` proxies:
+
+| Failure | Next proxy is tried | Proxy is postponed for `APP_GATEWAY__COOLDOWN` |
+| --- | --- | --- |
+| The proxy is unreachable, rejects the login, or breaks the protocol | Yes | Yes |
+| The proxy cannot reach the target, closes the connection, or does so too slowly | Yes | No, because the target may be at fault |
+| A plain HTTP request was sent, but no response arrived | Only for `GET`, `HEAD`, and `OPTIONS` without a body, and not after a timeout | No |
+| Data has started to flow | No | No |
+
+The client receives 502 when every attempt failed and 503 when the group has no enabled proxies; SOCKS5 clients receive reply codes 4 and 1. The gateway never connects to a target directly and never resolves its name. It therefore neither reveals the server's address nor gives access to internal services.
 
 ## Errors
 

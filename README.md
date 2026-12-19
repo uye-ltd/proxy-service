@@ -1,13 +1,14 @@
 # proxy-service
 
-Internal service that stores proxies and proxy groups and serves them to other services.
+Internal forward proxy: services connect to one stable address, and proxy-service picks an external proxy from its pool.
 
-- `GET /api/v1/groups/{slug}/proxies` returns the enabled proxies of a group as JSON with ready-to-use URLs
+- One gateway port per proxy group, for example one per country, for HTTP and SOCKS5 clients
+- Rotation between the proxies of a group, and failover when a proxy does not work
 - Admin interface at `/admin`: proxies, groups, import of pasted lists, a check button
 - Background checks record status, latency, and exit address of every enabled proxy
 - Proxy passwords are encrypted in PostgreSQL
 
-There is no authentication: anyone who reaches the service can read passwords and change proxies. Expose it only to trusted networks.
+There is no authentication: anyone who reaches the service can use and change proxies. Stored passwords are never shown. Expose it only to trusted networks.
 
 ## Stack
 
@@ -26,7 +27,7 @@ There is no authentication: anyone who reaches the service can read passwords an
 - **[ProperDocs](https://properdocs.org/)** + **[Material for MkDocs](https://squidfunk.github.io/mkdocs-material/)** — documentation site
 
 - **[Jinja2](https://jinja.palletsprojects.com/)** + **[HTMX](https://htmx.org/)** — admin interface
-- **[HTTPX2](https://pypi.org/project/httpx2/)** — checks through HTTP, HTTPS, and SOCKS5 proxies
+- **[HTTPX2](https://pypi.org/project/httpx2/)** — availability checks through HTTP, HTTPS, and SOCKS5 proxies
 
 ## Requirements
 
@@ -45,31 +46,41 @@ uv run poe migrate
 uv run poe serve
 ```
 
-Open <http://127.0.0.1:8000>. Without a database the service still starts; its pages and API return 503.
+Open <http://127.0.0.1:8000>. Without a database the service still starts; its pages and API return 503 and no gateway port is opened.
 
-## Serving proxies
+## Using the gateway
+
+Give a group a gateway port (8080 to 8199) in the admin interface, then point a service at it:
+
+```yaml
+services:
+  app:
+    environment:
+      HTTP_PROXY: http://proxy-service:8081
+      HTTPS_PROXY: http://proxy-service:8081
+      # Every internal service the app calls directly must be listed.
+      NO_PROXY: localhost,127.0.0.1,proxy-service,postgres
+    networks: [proxy-net]
+networks:
+  proxy-net:
+    external: true
+```
+
+Some programs read only the lower-case `http_proxy`, `https_proxy`, and `no_proxy`; set both when in doubt. The same port accepts SOCKS5 without a login. Use `socks5h://proxy-service:8081`, not `socks5://`, so that the host name is resolved by the external proxy.
+
+To change the country of a service, change its port, or change the members of the group. Changes in the admin interface take effect within a few seconds without a restart.
+
+Every connection uses the next proxy of the group, so the external IP address changes between connections. A site that binds a login to an IP address needs a group with a single proxy. See [architecture](docs/architecture.md#gateway) for rotation and failover.
 
 ```bash
 curl http://127.0.0.1:8000/api/v1/groups
-curl http://127.0.0.1:8000/api/v1/groups/scrapers/proxies
 ```
 
 ```json
-[
-  {
-    "id": "d0a5b7a6-5a0e-4c0c-9d0f-0d2f3b9b7c11",
-    "url": "socks5://user:p%40ss@203.0.113.10:1080",
-    "scheme": "socks5", "host": "203.0.113.10", "port": 1080,
-    "username": "user", "password": "p@ss",
-    "name": "Frankfurt 1", "country": "DE", "provider": "Example", "paid_until": "2027-01-31",
-    "status": "ok", "checked_at": "2026-12-19T13:00:00Z", "latency_ms": 120, "external_ip": "203.0.113.10"
-  }
-]
+[{"slug": "de", "name": "Germany", "proxies": 3, "gateway": "http://proxy-service:8081"}]
 ```
 
-`status` is `ok`, `failed`, or `unknown` (not checked yet). Failed proxies are included, so the consumer decides whether to use them. Proxies that are turned off are not. An unknown group returns 404.
-
-The OpenAPI schema is served at `/docs` outside production. See [architecture](docs/architecture.md) for the request flow.
+The OpenAPI schema is served at `/docs` outside production.
 
 ## Architecture
 
@@ -135,7 +146,8 @@ src/app/web/            admin interface: pages, templates, static files
 src/app/api/            HTTP routes, schemas, error handlers and dependency wiring
 src/app/infra/storage/  database client and repository adapters
 src/app/infra/          password encryption and the proxy checker
-src/app/worker.py       background checks
+src/app/infra/gateway/  forward proxy: client protocols, upstream connections, listeners
+src/app/worker.py       background checks and the gateway
 src/app/config/         Pydantic Settings with environment overrides and code defaults
 src/app/core/           logs, middleware, problem details, metrics, tracing
 migrations/             Alembic environment

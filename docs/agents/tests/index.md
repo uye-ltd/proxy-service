@@ -11,6 +11,7 @@ Unit, contract, and integration tests.
 - Behaviour that every port adapter must share belongs in `tests/contracts/`. Run it against the fake in unit tests and against the real backend in `tests/integration/`; contract subclasses provide a `unit_of_work_factory` fixture whose instances share storage.
 - Tests never use the network: pytest-socket disables sockets (Unix sockets stay allowed for xdist). Only `tests/integration/` may use it, with `pytestmark = pytest.mark.enable_socket`.
 - `tests/integration/` is collected only with `--live` (`tests/conftest.py`), so `poe test` and `poe check` skip it. With `--live` and no `APP_POSTGRES_ORM__DSN`, `tests/integration/conftest.py` raises `pytest.UsageError`. Run it with `uv run poe test-live` against a migrated database (serial, fixed order, reads an optional `.env`).
+- `tests/integration/proxies.py` holds the loopback target and the HTTP and SOCKS5 proxies; the `tls` fixture in `tests/integration/conftest.py` provides certificates.
 - When tests need an external program, check for it once in `pytest_configure` and raise `pytest.UsageError` with one clear message.
 - For endpoint changes, test status codes, response schemas, problem details, and behavior when an optional backend is absent.
 - Test use-case behavior without FastAPI or a database; test the HTTP mapping separately.

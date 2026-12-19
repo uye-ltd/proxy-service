@@ -23,8 +23,13 @@ services:
     environment:
       # Any proxy is trusted because the host port is bound to localhost below.
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-*}
+    # Gateway ports (8080-8199) are reachable only from proxy-net; never publish them.
     ports:
       - "127.0.0.1:${APP_PORT:-8000}:8000"
+    networks:
+      default:
+      proxy-net:
+        aliases: [proxy-service]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/live', timeout=2)"]
       interval: 30s
@@ -37,3 +42,9 @@ services:
     profiles: [migrate]
     restart: "no"
     command: ["alembic", "upgrade", "head"]
+
+networks:
+  # Consumers join this network; it has no route to the internet.
+  proxy-net:
+    name: proxy-net
+    internal: true

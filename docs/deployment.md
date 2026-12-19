@@ -17,7 +17,8 @@ The server configuration is in infra-ansible: the Compose manifest, networks, se
 
 ## Container
 
-- Runs as UID 10001 with a read-only root filesystem and a `/tmp` tmpfs, logs to stdout, and uses `/live` as its healthcheck. One Uvicorn worker serves HTTP and runs the background checks; do not start several replicas, because each would check every proxy.
+- Runs as UID 10001 with a read-only root filesystem and a `/tmp` tmpfs, logs to stdout, and uses `/live` as its healthcheck. One Uvicorn worker serves HTTP, the gateway, and the background checks; do not start several replicas, because each would check every proxy.
+- The image sets `APP_GATEWAY__HOST=0.0.0.0`; outside a container the gateway listens on localhost only. A deployment closes open tunnels.
 - When `APP_POSTGRES_ORM__MIGRATION_DSN` is set, the entrypoint applies migrations as the schema owner, removes the variable, and starts the application with the DML-only `APP_POSTGRES_ORM__DSN`. Keep migrations compatible with the previous image, because a rollback does not undo them.
 - `APP_POSTGRES_ORM__POOL_SIZE` plus `APP_POSTGRES_ORM__MAX_OVERFLOW` must stay below the connection limit of the database.
 
@@ -25,10 +26,12 @@ The server configuration is in infra-ansible: the Compose manifest, networks, se
 
 The service has no authentication. Access is limited by the network:
 
-- Containers on the server join `proxy-net` and call `http://proxy-service:8000`.
+- Containers on the server join `proxy-net` and use `http://proxy-service:PORT` as their proxy. Any container on this network can use every group.
+- Never publish the gateway ports (8080 to 8199) on the host: they would be an open proxy paid by you.
+- `proxy-net` is internal. A container that is only on this network cannot reach the internet except through the gateway; another network with internet access removes that guarantee. proxy-service itself also joins a network with internet access.
 - infra-edge serves `https://proxy.uye.rocks` to the LAN and VPN only, terminates TLS, and blocks `/metrics`.
 
-`APP_ALLOWED_HOSTS` must list both names; it also protects against DNS rebinding. The admin interface rejects changes that come from other sites.
+For the admin interface and API, `APP_ALLOWED_HOSTS` must list both names; it also protects against DNS rebinding. The admin interface rejects changes that come from other sites.
 
 ## Encryption key
 
