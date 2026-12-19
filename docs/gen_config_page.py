@@ -13,7 +13,7 @@ from app.config.settings import Settings, env_fields, nested_model
 PREFIX: Final[str] = "APP_"
 
 DOCKER_VARIABLES: Final[tuple[tuple[str, str, str], ...]] = (
-    ("IMAGE_REF", "fastapi-app:dev", "Image that `compose.yml` runs; use a released GHCR tag"),
+    ("IMAGE_REF", "proxy-service:dev", "Image that `compose.yml` runs; use a released GHCR tag"),
     ("APP_PORT", "8000", "Host port bound on 127.0.0.1"),
     ("FORWARDED_ALLOW_IPS", "*", "Proxies uvicorn trusts for `X-Forwarded-*` headers"),
 )
@@ -58,7 +58,7 @@ lines = [
     "",
     "This page is generated from `app.config.Settings`. Values are read from `APP_*` "
     "environment variables and `.env`; the process environment wins. Lists use JSON. "
-    "Nested storage settings use `__`, for example `APP_REDIS__DSN`.",
+    "Nested storage settings use `__`, for example `APP_POSTGRES_ORM__DSN`.",
     "",
     "## Application",
     "",
@@ -74,10 +74,11 @@ for name, field in Settings.model_fields.items():
     if section is None:
         continue
     lines += ["", f"## `{name}`", "", (section.__doc__ or "").strip(), ""]
-    lines += [
-        "Enabled when its required value is set. Install the matching extra first.",
-        "",
-    ]
+    if field.default is None:
+        lines += [
+            "Enabled when its required value is set. Install the `postgres-orm` extra first.",
+            "",
+        ]
     lines += table(env_fields(section, f"{PREFIX}{name.upper()}__"))
 
 lines += [

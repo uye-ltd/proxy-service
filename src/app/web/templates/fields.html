@@ -1,0 +1,49 @@
+{% macro field(values, name, label, hint=None, type="text") %}
+<div class="field">
+  <label for="{{ name }}">{{ label }}</label>
+  <input id="{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ values.text(name) }}" autocomplete="off" spellcheck="false" {% if hint %}aria-describedby="{{ name }}-hint"{% endif %} {{ kwargs|xmlattr }}>
+  {% if hint %}<p class="hint" id="{{ name }}-hint">{{ hint }}</p>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro scheme(values, label) %}
+<div class="field">
+  <label for="scheme">{{ label }}</label>
+  <select id="scheme" name="scheme">
+    {% for value, text in [("http", "HTTP"), ("https", "HTTPS"), ("socks5", "SOCKS5")] %}
+    <option value="{{ value }}" {% if values.text("scheme") == value %}selected{% endif %}>{{ text }}</option>
+    {% endfor %}
+  </select>
+</div>
+{% endmacro %}
+
+{% macro sticky(values) %}
+<div class="field">
+  <label class="choice"><input type="checkbox" name="sticky" aria-describedby="sticky-hint" {% if values.checked("sticky") %}checked{% endif %}> Use one proxy while it works</label>
+  <p class="hint" id="sticky-hint">Keeps the external IP address, which sites with a login may require. When the proxy fails, the group switches to another one and stays with it.</p>
+</div>
+{% endmacro %}
+
+{% macro group_choices(values, groups) %}
+<fieldset>
+  <legend>Groups</legend>
+  {% for item in groups %}
+  <label class="choice"><input type="checkbox" name="selected" value="{{ item.group.id }}" {% if item.group.id|string in values.selected %}checked{% endif %}> {{ item.group.name }}</label>
+  {% else %}
+  <p class="hint">There are no groups yet. <a href="/admin/groups">Add a group</a>.</p>
+  {% endfor %}
+</fieldset>
+{% endmacro %}
+
+{% macro details(values) %}
+<div class="columns">
+  {{ field(values, "provider", "Provider", maxlength=100) }}
+  {{ field(values, "country", "Country", "Two letters, for example DE", maxlength=2, size=4) }}
+  {{ field(values, "paid_until", "Paid until", type="date") }}
+</div>
+{{ field(values, "comment", "Comment", maxlength=500) }}
+{% endmacro %}
+
+{% macro error_message(error) %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% endmacro %}

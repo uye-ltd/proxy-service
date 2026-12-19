@@ -3,70 +3,44 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi import HTTPException
 
-from app.api.dependencies.storage import (
-    get_clickhouse,
-    get_mongodb,
-    get_postgres_raw,
-    get_postgres_session,
-    get_redis,
-)
-from app.api.v1.auth import get_current_principal
+from app.api.dependencies.registry import get_unit_of_work, get_unit_of_work_factory
+from app.config import Settings
+from app.container import AppContainer
+from app.infra.crypto import PasswordCipher
 from app.infra.storage.base import StorageHandle, StorageManager
-from tests.fakes import make_handle
+from app.infra.storage.registry import PostgresUnitOfWork
+from tests.fakes import FakeChecker, make_handle
 
 
-async def test_unconfigured_storage_returns_503() -> None:
-    with pytest.raises(HTTPException) as error:
-        await get_redis(StorageManager())
-
-    assert error.value.status_code == 503
-    assert error.value.detail == "redis is not configured"
-
-
-async def test_storage_dependencies_return_clients() -> None:
-    manager = StorageManager()
-    raw_pool, mongo_client, redis_client, clickhouse_client = object(), object(), object(), object()
-    manager.handles = {
-        "postgres_raw": make_handle(raw_pool),
-        "mongodb": make_handle(mongo_client),
-        "redis": make_handle(redis_client),
-        "clickhouse": make_handle(clickhouse_client),
-    }
-
-    assert await get_postgres_raw(manager) is raw_pool
-    assert await get_mongodb(manager) is mongo_client
-    assert await get_redis(manager) is redis_client
-    assert await get_clickhouse(manager) is clickhouse_client
-    assert get_redis.__name__ == "get_redis"
+def make_container(handle: StorageHandle | None, cipher: PasswordCipher | None) -> AppContainer:
+    storage = StorageManager()
+    if handle is not None:
+        storage.handles["postgres_orm"] = handle
+    return AppContainer(Settings(environment="test"), storage, FakeChecker(), cipher)
 
 
-async def test_unreachable_backend_returns_503() -> None:
-    manager = StorageManager()
-    manager.handles["clickhouse"] = StorageHandle(
-        acquire=AsyncMock(side_effect=ConnectionError("down")),
-        check=AsyncMock(),
-        close=AsyncMock(),
-    )
+async def test_unit_of_work_uses_the_configured_database() -> None:
+    container = make_container(make_handle(MagicMock()), PasswordCipher("ab" * 32))
 
-    with pytest.raises(HTTPException) as error:
-        await get_clickhouse(manager)
-    assert error.value.status_code == 503
+    factory = await get_unit_of_work_factory(container)
+
+    assert isinstance(get_unit_of_work(factory), PostgresUnitOfWork)
 
 
-async def test_orm_session_dependency() -> None:
-    manager = StorageManager()
-    session = object()
-    factory = MagicMock()
-    factory.return_value.__aenter__.return_value = session
-    manager.handles["postgres_orm"] = make_handle(factory)
-    dependency = get_postgres_session(manager)
-
-    assert await anext(dependency) is session
-    with pytest.raises(StopAsyncIteration):
-        await anext(dependency)
+async def test_missing_cipher_is_a_programming_error() -> None:
+    with pytest.raises(RuntimeError, match="cipher"):
+        await get_unit_of_work_factory(make_container(make_handle(MagicMock()), None))
 
 
-async def test_auth_extension_is_closed_by_default() -> None:
-    with pytest.raises(HTTPException) as error:
-        await get_current_principal()
-    assert error.value.status_code == 401
+async def test_missing_or_unreachable_database_returns_503() -> None:
+    down = AsyncMock(side_effect=ConnectionError("down"))
+    unreachable = StorageHandle(acquire=down, check=AsyncMock(), close=AsyncMock())
+
+    for handle, detail in [
+        (None, "postgres_orm is not configured"),
+        (unreachable, "postgres_orm is unavailable"),
+    ]:
+        with pytest.raises(HTTPException) as error:
+            await get_unit_of_work_factory(make_container(handle, None))
+        assert error.value.status_code == 503
+        assert error.value.detail == detail

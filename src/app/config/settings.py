@@ -1,65 +1,72 @@
+import re
 from collections.abc import Iterator
 from typing import Literal
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, HttpUrl, SecretStr, field_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
-
-class PostgresRawSettings(BaseModel):
-    """psycopg connection pool for hand-written SQL."""
-
-    dsn: SecretStr = Field(description="libpq DSN, for example postgresql://user:pass@host/db")
-    min_size: int = Field(default=0, ge=0, description="Connections kept open when idle")
-    max_size: int = Field(default=10, ge=1, description="Maximum pool size")
-    connect_timeout: float = Field(
-        default=5.0,
-        gt=0,
-        description="Seconds to wait for a connection",
-    )
 
 
 class PostgresOrmSettings(BaseModel):
     """SQLAlchemy async engine used by the ORM adapters and Alembic."""
 
     dsn: SecretStr = Field(description="SQLAlchemy URL, for example postgresql+psycopg://...")
+    migration_dsn: SecretStr | None = Field(
+        default=None,
+        description="URL of the schema owner; the container then applies migrations at startup",
+    )
     pool_size: int = Field(default=5, ge=1, description="Persistent connections in the pool")
     max_overflow: int = Field(default=10, ge=0, description="Extra connections above pool_size")
     pool_timeout: float = Field(default=10.0, gt=0, description="Seconds to wait for a pooled one")
     connect_timeout: int = Field(default=5, gt=0, description="Seconds to establish a connection")
 
 
-class ClickHouseSettings(BaseModel):
-    """ClickHouse HTTP client; the connection is opened on first use."""
+class CheckSettings(BaseModel):
+    """Availability checks that request an address through every enabled proxy."""
 
-    host: str = Field(description="Server hostname")
-    port: int = Field(default=8123, description="HTTP(S) port")
-    username: str = Field(default="default", description="User name")
-    password: SecretStr = Field(default=SecretStr(""), description="Password")
-    database: str = Field(default="default", description="Default database")
-    secure: bool = Field(default=False, description="Use HTTPS")
-    connect_timeout: float = Field(default=5.0, gt=0, description="Seconds to connect")
+    enabled: bool = Field(default=True, description="Check enabled proxies in the background")
+    url: HttpUrl = Field(
+        default=HttpUrl("https://api.ipify.org"),
+        description="Service that returns the caller's IP address as plain text",
+    )
+    interval: float = Field(default=300.0, gt=0, description="Seconds between check runs")
+    timeout: float = Field(default=10.0, gt=0, description="Seconds allowed for one check")
+    concurrency: int = Field(default=20, ge=1, description="Proxies checked at the same time")
 
 
-class MongoDBSettings(BaseModel):
-    """PyMongo async client."""
+class GatewaySettings(BaseModel):
+    """Forward proxy that gives every proxy group its own port."""
 
-    dsn: SecretStr = Field(description="MongoDB connection string")
-    max_pool_size: int = Field(default=100, ge=1, description="Maximum connections per server")
-    server_selection_timeout: float = Field(
+    enabled: bool = Field(default=True, description="Open the gateway ports of proxy groups")
+    host: str = Field(
+        default="127.0.0.1",
+        description="Address to listen on; the production image sets 0.0.0.0",
+    )
+    public_host: str = Field(
+        default="proxy-service",
+        description="Host name of the gateway in the addresses shown to consumers",
+    )
+    refresh_interval: float = Field(
         default=5.0,
         gt=0,
-        description="Seconds to find an available server",
+        description="Seconds between reloads of groups and proxies from the database",
     )
-
-
-class RedisSettings(BaseModel):
-    """redis.asyncio client with a connection pool."""
-
-    dsn: SecretStr = Field(description="Redis URL, for example redis://host:6379/0")
-    max_connections: int | None = Field(default=None, ge=1, description="Pool limit; unbounded")
-    socket_timeout: float = Field(default=5.0, gt=0, description="Seconds per command")
-    socket_connect_timeout: float = Field(default=5.0, gt=0, description="Seconds to connect")
+    connect_timeout: float = Field(
+        default=10.0,
+        gt=0,
+        description="Seconds allowed to reach a proxy, and then to reach the target through it",
+    )
+    idle_timeout: float = Field(
+        default=300.0,
+        gt=0,
+        description="Seconds without traffic after which a connection is closed",
+    )
+    attempts: int = Field(default=3, ge=1, description="Proxies tried for one connection")
+    cooldown: float = Field(
+        default=60.0,
+        ge=0,
+        description="Seconds during which a proxy that failed is tried last",
+    )
 
 
 class Settings(BaseSettings):
@@ -70,9 +77,12 @@ class Settings(BaseSettings):
         env_file=".env",
         env_nested_delimiter="__",
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
-    name: str = Field(default="FastAPI App", description="OpenAPI title and telemetry service name")
+    name: str = Field(
+        default="Proxy Service", description="OpenAPI title and telemetry service name"
+    )
     environment: Literal["development", "production", "test"] = Field(
         default="development",
         description="Deployment environment",
@@ -119,11 +129,21 @@ class Settings(BaseSettings):
         ge=0,
         description="Seconds to reuse the last readiness result",
     )
-    postgres_raw: PostgresRawSettings | None = None
+    encryption_key: SecretStr | None = Field(
+        default=None,
+        description="Key for stored proxy passwords, 64 hex characters; required with a database",
+    )
+    check: CheckSettings = Field(default_factory=CheckSettings)
+    gateway: GatewaySettings = Field(default_factory=GatewaySettings)
     postgres_orm: PostgresOrmSettings | None = None
-    clickhouse: ClickHouseSettings | None = None
-    mongodb: MongoDBSettings | None = None
-    redis: RedisSettings | None = None
+
+    @field_validator("encryption_key")
+    @classmethod
+    def check_encryption_key(cls, value: SecretStr | None) -> SecretStr | None:
+        """Reject a malformed key at startup."""
+        if value is not None and not re.fullmatch(r"[0-9a-fA-F]{64}", value.get_secret_value()):
+            raise ValueError("must be 64 hexadecimal characters")
+        return value
 
     @property
     def resolved_log_format(self) -> Literal["json", "console"]:

@@ -6,10 +6,11 @@ from typing import Annotated, Final
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
+from pydantic import SecretStr, ValidationError
 
 from app.api.dependencies.config import get_config
 from app.api.dependencies.storage import get_storage
-from app.config import Settings, load_settings
+from app.config import PostgresOrmSettings, Settings, load_settings
 from app.config.settings import env_fields
 from app.infra.storage.base import StorageManager
 from app.main import create_app
@@ -30,22 +31,20 @@ def add_probe(application: FastAPI) -> None:
 
 def test_settings_use_code_defaults_and_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     defaults = load_settings()
-    assert defaults.name == "FastAPI App"
+    assert defaults.name == "Proxy Service"
     assert defaults.log_level == "INFO"
     assert defaults.postgres_orm is None
     assert defaults.allowed_hosts == ["localhost", "127.0.0.1"]
 
     monkeypatch.setenv("APP_NAME", "From environment")
-    monkeypatch.setenv("APP_CLICKHOUSE__HOST", "clickhouse")
-    monkeypatch.setenv("APP_CLICKHOUSE__PORT", "9000")
-    monkeypatch.setenv("APP_REDIS__DSN", "redis://user:hunter2@redis:6379/0")
+    monkeypatch.setenv("APP_POSTGRES_ORM__DSN", "postgresql+psycopg://user:hunter2@db/app")
+    monkeypatch.setenv("APP_POSTGRES_ORM__POOL_SIZE", "3")
     configured = load_settings()
 
     assert configured.name == "From environment"
-    assert configured.clickhouse is not None
-    assert configured.clickhouse.port == 9000
-    assert configured.redis is not None
-    assert configured.redis.dsn.get_secret_value().endswith("@redis:6379/0")
+    assert configured.postgres_orm is not None
+    assert configured.postgres_orm.pool_size == 3
+    assert configured.postgres_orm.dsn.get_secret_value().endswith("@db/app")
     assert "hunter2" not in repr(configured)
 
 
@@ -116,3 +115,36 @@ def test_no_app_variables_leak_into_tests() -> None:
 
 def test_every_setting_has_a_description() -> None:
     assert [name for name, field in env_fields() if not field.description] == []
+
+
+def test_malformed_encryption_key_is_rejected_without_echo() -> None:
+    with pytest.raises(ValidationError) as error:
+        Settings(encryption_key=SecretStr("hunter2"))
+    assert "hunter2" not in str(error.value)
+
+
+def test_malformed_key_from_environment_is_not_echoed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", "hunter2")
+
+    with pytest.raises(ValidationError) as error:
+        load_settings()
+    assert "hunter2" not in str(error.value)
+
+
+def test_database_requires_an_encryption_key() -> None:
+    orm = PostgresOrmSettings(dsn=SecretStr("postgresql+psycopg://localhost/app"))
+
+    with (
+        pytest.raises(RuntimeError, match="APP_ENCRYPTION_KEY is required"),
+        TestClient(create_app(Settings(environment="test", postgres_orm=orm))),
+    ):
+        pass
+
+
+def test_owner_dsn_is_a_secret() -> None:
+    orm = PostgresOrmSettings(
+        dsn=SecretStr("postgresql+psycopg://app@db/app"),
+        migration_dsn=SecretStr("postgresql+psycopg://owner:hunter2@db/app"),
+    )
+
+    assert "hunter2" not in repr(orm)

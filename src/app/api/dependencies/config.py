@@ -10,3 +10,6 @@ from app.container import AppContainer
 def get_config(container: Annotated[AppContainer, Depends(get_container)]) -> Settings:
     """Return settings bound to the current FastAPI application."""
     return container.settings
+
+
+Config = Annotated[Settings, Depends(get_config)]

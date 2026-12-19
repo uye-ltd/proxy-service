@@ -1,5 +1,7 @@
-from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack, asynccontextmanager
+import asyncio
+import contextvars
+from collections.abc import AsyncIterator, Callable, Coroutine
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from importlib.metadata import version
 from typing import Final, TypedDict
 
@@ -21,9 +23,16 @@ from app.container import AppContainer
 from app.core.logging import configure_logging
 from app.core.middleware import RequestMiddleware
 from app.core.telemetry import configure_tracing
+from app.infra.crypto import PasswordCipher
+from app.infra.proxy_checker import HttpProxyChecker
 from app.infra.storage.base import StorageManager
+from app.web import STATIC
+from app.web import router as web_router
+from app.worker import run_checks, run_gateway
 
-DISTRIBUTION: Final[str] = "fastapi-app"
+type Worker = Callable[[AppContainer], Coroutine[object, object, None]]
+
+DISTRIBUTION: Final[str] = "proxy-service"
 
 
 class State(TypedDict):
@@ -33,8 +42,36 @@ class State(TypedDict):
 
 
 def operation_id(route: APIRoute) -> str:
-    """Generate stable OpenAPI operation IDs such as `notes-create`."""
+    """Generate stable OpenAPI operation IDs such as `health-live`."""
     return f"{route.tags[0]}-{route.name}" if route.tags else route.name
+
+
+def create_cipher(settings: Settings) -> PasswordCipher | None:
+    """Create the password cipher, which a configured database requires."""
+    if settings.encryption_key is not None:
+        return PasswordCipher(settings.encryption_key.get_secret_value())
+    if settings.postgres_orm is not None:
+        raise RuntimeError("APP_ENCRYPTION_KEY is required when APP_POSTGRES_ORM__DSN is set")
+    return None
+
+
+def enabled_workers(settings: Settings) -> list[Worker]:
+    """Select the background tasks; all of them need the database."""
+    if settings.postgres_orm is None:
+        return []
+    workers: list[Worker] = []
+    if settings.gateway.enabled:
+        workers.append(run_gateway)
+    if settings.check.enabled:
+        workers.append(run_checks)
+    return workers
+
+
+async def cancel(task: asyncio.Task[None]) -> None:
+    """Stop a background task and wait until it has released its resources."""
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -49,14 +86,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             async with AsyncExitStack() as cleanup:
                 if tracer_provider is not None:
                     cleanup.callback(tracer_provider.shutdown)
+                cipher = create_cipher(config)
                 storage = StorageManager(
                     readiness_timeout=config.readiness_timeout,
                     readiness_cache_ttl=config.readiness_cache_ttl,
                 )
                 await storage.open(config)
                 cleanup.push_async_callback(storage.close)
+
+                checker = HttpProxyChecker(str(config.check.url), config.check.timeout)
+                container = AppContainer(config, storage, checker, cipher)
+                for worker in enabled_workers(config):
+                    # A fresh context keeps request IDs out of the task's logs.
+                    context = contextvars.Context()
+                    task = asyncio.create_task(worker(container), context=context)
+                    cleanup.push_async_callback(cancel, task)
+
                 structlog.get_logger().info("application_started", environment=config.environment)
-                yield {"container": AppContainer(settings=config, storage=storage)}
+                yield {"container": container}
         finally:
             structlog.get_logger().info("application_stopped")
 
@@ -86,6 +133,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_error_handlers(application)
     application.include_router(health_router)
     application.include_router(v1_router)
+    application.include_router(web_router)
+    application.mount("/admin/static", STATIC, name="static")
 
     @application.get("/metrics", include_in_schema=False)
     async def metrics(storage: Storage) -> Response:

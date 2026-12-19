@@ -1,21 +1,21 @@
-# fastapi-template
+# proxy-service
 
-A GitHub template for a typed FastAPI service. It starts without a database and provides optional async clients for PostgreSQL, ClickHouse, MongoDB, and Redis.
+Internal forward proxy: services connect to one stable address, and proxy-service picks an external proxy from its pool.
 
-## What Is Included
+- One gateway port per proxy group, for example one per country, for HTTP and SOCKS5 clients
+- Rotation between the proxies of a group, or one proxy while it works, and failover when a proxy does not work
+- Admin interface at `/admin`: proxies, groups, import of pasted lists, a check button
+- Background checks record status, latency, and exit address of every enabled proxy
+- Proxy passwords are encrypted in PostgreSQL
 
-- FastAPI app factory, Pydantic Settings, JSON logs with request and trace IDs, Prometheus metrics, optional OpenTelemetry traces
-- `/api/v1` example routes, an optional transactional PostgreSQL notes example, `/live` and dependency-aware `/ready`, RFC 9457 problem details for errors, OpenAPI at `/docs` outside production
-- Strict MyPy, Ruff, import-linter layer contracts, pytest with a 95% coverage gate, parallel (xdist) random-order runs, and sockets blocked outside live tests, a lowest-dependency test job, uv, poethepoet, pre-commit, Commitizen
-- Multi-stage Docker image with cached dependency layers, hot reload Compose with optional database profiles, VPS Compose with log rotation and a migration service
-- Release images for amd64 and arm64 on GHCR, ProperDocs reference on GitHub Pages
+There is no authentication: anyone who reaches the service can use and change proxies. Stored passwords are never shown. Expose it only to trusted networks.
 
 ## Stack
 
 - **[FastAPI](https://fastapi.tiangolo.com/)** + **[Uvicorn](https://www.uvicorn.org/)** — async web framework and server
 - **[Pydantic Settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/)** — environment-based configuration
 - **[structlog](https://www.structlog.org/)** — structured JSON logs; console output in development
-- **[SQLAlchemy](https://www.sqlalchemy.org/)** + **[Alembic](https://alembic.sqlalchemy.org/)** — optional PostgreSQL ORM and migrations
+- **[SQLAlchemy](https://www.sqlalchemy.org/)** + **[Alembic](https://alembic.sqlalchemy.org/)** — PostgreSQL storage and migrations
 - **[Prometheus client](https://prometheus.github.io/client_python/)** + **[OpenTelemetry](https://opentelemetry.io/)** — metrics and optional traces
 - **[uv](https://docs.astral.sh/uv/)** — package management and build backend
 - **[Ruff](https://docs.astral.sh/ruff/)** — linting and formatting
@@ -25,6 +25,9 @@ A GitHub template for a typed FastAPI service. It starts without a database and 
 - **[poethepoet](https://poethepoet.natn.io/)** — task runner
 - **[commitizen](https://commitizen-tools.github.io/commitizen/)** — Conventional Commits + automated versioning and CHANGELOG
 - **[ProperDocs](https://properdocs.org/)** + **[Material for MkDocs](https://squidfunk.github.io/mkdocs-material/)** — documentation site
+
+- **[Jinja2](https://jinja.palletsprojects.com/)** + **[HTMX](https://htmx.org/)** — admin interface
+- **[HTTPX2](https://pypi.org/project/httpx2/)** — availability checks through HTTP, HTTPS, and SOCKS5 proxies
 
 ## Requirements
 
@@ -36,29 +39,52 @@ A GitHub template for a typed FastAPI service. It starts without a database and 
 
 
 ```bash
-cp .env.example .env
+cp .env.example .env    # set APP_ENCRYPTION_KEY and uncomment APP_POSTGRES_ORM__DSN
 uv sync --all-extras --all-groups
+docker compose -f compose.yml -f compose.dev.yml --profile postgres up -d postgres
+uv run poe migrate
 uv run poe serve
-curl http://127.0.0.1:8000/live
-curl http://127.0.0.1:8000/ready
-curl http://127.0.0.1:8000/api/v1/examples/Ada
 ```
 
-`--all-extras` installs every optional integration. Install only the extras a service uses, for example `uv sync --extra postgres-orm`. Each enabled backend requires its matching extra; see [storage](docs/storage.md).
+Open <http://127.0.0.1:8000>. Without a database the service still starts; its pages and API return 503 and no gateway port is opened.
 
-## Usage
+## Using the gateway
+
+Give a group a gateway port (8080 to 8199) in the admin interface, then point a service at it:
+
+```yaml
+services:
+  app:
+    environment:
+      HTTP_PROXY: http://proxy-service:8081
+      HTTPS_PROXY: http://proxy-service:8081
+      # Every internal service the app calls directly must be listed.
+      NO_PROXY: localhost,127.0.0.1,proxy-service,postgres
+    networks: [proxy-net]
+networks:
+  proxy-net:
+    external: true
+```
+
+Some programs read only the lower-case `http_proxy`, `https_proxy`, and `no_proxy`; set both when in doubt. The same port accepts SOCKS5 without a login. Use `socks5h://proxy-service:8081`, not `socks5://`, so that the host name is resolved by the external proxy.
+
+To change the country of a service, change its port, or change the members of the group. Changes in the admin interface take effect within a few seconds without a restart.
+
+By default, every connection uses the next proxy of the group, so the external IP address changes between connections. For sites that bind a login to an IP address, select "Use one proxy while it works" in the group: the address then changes only when the proxy fails or is removed, and possibly once after a restart of the service. See [architecture](docs/architecture.md#gateway) for rotation and failover.
 
 ```bash
-curl http://127.0.0.1:8000/live
-curl http://127.0.0.1:8000/ready
-curl http://127.0.0.1:8000/api/v1/examples/Ada
+curl http://127.0.0.1:8000/api/v1/groups
 ```
 
-The OpenAPI schema is served at `/docs` outside production. See [architecture](docs/architecture.md) for the request flow and [storage](docs/storage.md) for the optional backends.
+```json
+[{"slug": "de", "name": "Germany", "proxies": 3, "gateway": "http://proxy-service:8081"}]
+```
+
+The OpenAPI schema is served at `/docs` outside production.
 
 ## Architecture
 
-HTTP routes call use cases in `app.services`; infrastructure implements service ports and is wired through HTTP dependencies. Import contracts enforce these boundaries. The notes example includes a port, PostgreSQL adapter, and transaction; see [architecture](docs/architecture.md).
+HTTP routes call use cases in `app.services`; infrastructure implements service ports and is wired through HTTP dependencies. Import contracts enforce these boundaries. See [architecture](docs/architecture.md).
 
 ## Development
 
@@ -82,63 +108,62 @@ uv run --all-extras --group docs properdocs serve
 uv run --all-extras --group docs properdocs build --strict
 ```
 
-Source is in `docs/`. ProperDocs generates the API reference from public docstrings and the configuration page from `Settings`. The release workflow deploys the site to GitHub Pages.
+Source is in `docs/`. ProperDocs generates the API reference from public docstrings and the configuration page from `Settings`.
 
 ## Versioning & Changelog
 
-This template uses [Conventional Commits](https://www.conventionalcommits.org/) enforced by a `commit-msg` pre-commit hook.
+This project uses [Conventional Commits](https://www.conventionalcommits.org/) enforced by a `commit-msg` pre-commit hook.
 
 ```bash
 uv run cz bump
-git push origin main --tags
 
 uv run cz changelog --dry-run
 ```
 
-Bump type is inferred automatically: `fix:` → patch, `feat:` → minor, `feat!:` / `BREAKING CHANGE` → major (minor while the version is `0.x`). `cz bump` creates the tag locally; pushing it starts the release workflow.
+Bump type is inferred automatically: `fix:` → patch, `feat:` → minor, `feat!:` / `BREAKING CHANGE` → major (minor while the version is `0.x`). Tags do not start a release.
 
 ## Configuration
 
-`app.config.Settings` defines defaults in code and reads `APP_*` environment variables and `.env`. Storage settings are nested with `__`, for example `APP_POSTGRES_ORM__DSN`; a backend is enabled when its DSN (or ClickHouse host) is set. Secrets are `SecretStr` values; see [Credentials](#credentials). CORS defaults to no browser origins and trusted hosts default to localhost; add your external hostname to `APP_ALLOWED_HOSTS`. OpenAPI docs are disabled when `APP_ENVIRONMENT=production` unless `APP_DOCS_ENABLED=true`. See [.env.example](.env.example) and the generated configuration page in the documentation site.
+`app.config.Settings` defines defaults in code and reads `APP_*` environment variables and `.env`. Storage settings are nested with `__`, for example `APP_POSTGRES_ORM__DSN`; the database is enabled when its DSN is set and then requires `APP_ENCRYPTION_KEY`. Secrets are `SecretStr` values; see [Credentials](#credentials). CORS defaults to no browser origins and trusted hosts default to localhost; add your external hostname to `APP_ALLOWED_HOSTS`. OpenAPI docs are disabled when `APP_ENVIRONMENT=production` unless `APP_DOCS_ENABLED=true`. See [.env.example](.env.example) and the generated configuration page in the documentation site.
 
 ## Credentials
 
-Secret settings are `SecretStr` values, masked in logs and reprs. Set them in the untracked `.env` or in your deployment secret store, never in the repository. Each storage backend is enabled by its connection setting; install the matching extra first.
+Secret settings are `SecretStr` values, masked in logs and reprs. Set them in the untracked `.env` or in your deployment secret store, never in the repository.
 
 | Variable | How to obtain it |
 | --- | --- |
+| `APP_ENCRYPTION_KEY` | Generate it once with `openssl rand -hex 32`. It encrypts proxy passwords in the database. Keep a copy outside the server: database backups do not contain it, and passwords cannot be recovered without it |
+| `APP_POSTGRES_ORM__MIGRATION_DSN` | Optional. URL of the role that owns the schema, in the same format as `APP_POSTGRES_ORM__DSN`. When it is set, the container applies migrations before it starts and removes the variable from the application's environment |
 | `APP_POSTGRES_ORM__DSN` | SQLAlchemy URL of a PostgreSQL database, `postgresql+psycopg://USER:PASSWORD@HOST:5432/DB`. Create the role and database (`CREATE ROLE ... LOGIN PASSWORD '...'`; `CREATE DATABASE ... OWNER ...`), or use the managed provider's connection string with the `+psycopg` driver. Also used by Alembic migrations |
-| `APP_POSTGRES_RAW__DSN` | libpq DSN of a PostgreSQL database, `postgresql://USER:PASSWORD@HOST:5432/DB`, created the same way |
-| `APP_CLICKHOUSE__PASSWORD` | Password of the ClickHouse user named in `APP_CLICKHOUSE__USERNAME`; set it with `ALTER USER ... IDENTIFIED BY '...'` or copy it from the managed service |
-| `APP_MONGODB__DSN` | MongoDB connection string, `mongodb://USER:PASSWORD@HOST:27017/DB`; create the user with `db.createUser()` or copy the string from Atlas (Connect → Drivers) |
-| `APP_REDIS__DSN` | Redis URL, `redis://:PASSWORD@HOST:6379/0` (`rediss://` for TLS); the password is the server's `requirepass` or the managed service's access key |
 
-For local databases, `compose.dev.yml` profiles start services with the development credentials shown in `.env.example`. Do not reuse them in production. URL-encode special characters in passwords.
+For a local database, the `postgres` profile in `compose.dev.yml` starts PostgreSQL with the development credentials shown in `.env.example`. Do not reuse them in production. URL-encode special characters in passwords.
 
 ## Project Structure
 
 ```text
 src/app/services/       use cases, service types, errors, and ports for external services
-src/app/api/            HTTP routes, schemas, error handlers, auth and dependency wiring
-src/app/infra/storage/  optional client and repository adapters
+src/app/web/            admin interface: pages, templates, static files
+src/app/api/            HTTP routes, schemas, error handlers and dependency wiring
+src/app/infra/storage/  database client and repository adapters
+src/app/infra/          password encryption and the proxy checker
+src/app/infra/gateway/  forward proxy: client protocols, upstream connections, listeners
+src/app/worker.py       background checks and the gateway
 src/app/config/         Pydantic Settings with environment overrides and code defaults
 src/app/core/           logs, middleware, problem details, metrics, tracing
-migrations/             optional PostgreSQL ORM Alembic environment
+migrations/             Alembic environment
 compose.yml             production VPS service and migration job
-compose.dev.yml         development override with hot reload and database profiles
+compose.dev.yml         development override with hot reload and a PostgreSQL profile
 ```
-
-The `BackgroundTasks` example runs in process; queued work can be lost when the process stops.
 
 ## CI/CD
 
-`.github/workflows/ci.yml` runs on every push and pull request. The `test` job runs on Ubuntu only because the service targets Linux. Jobs cover formatting, lint, import-linter contracts, strict MyPy, tests with a 95% coverage gate, tests against the lowest allowed direct dependencies, a migrated PostgreSQL integration test with `alembic check`, package, docs, and container builds with a container smoke test, a dependency audit, and an image vulnerability scan (CRITICAL/HIGH with an available fix).
+`.github/workflows/ci.yml` runs on pull requests and before every release. The `test` job runs on Ubuntu only because the service targets Linux. Jobs cover formatting, lint, import-linter contracts, strict MyPy, tests with a 95% coverage gate, tests against the lowest allowed direct dependencies, a migrated PostgreSQL integration test with `alembic check`, package, docs, and container builds with a container smoke test, a dependency audit, and an image vulnerability scan (CRITICAL/HIGH with an available fix).
 
-`.github/workflows/release.yml` runs on version tags (`v*`) or via `workflow_dispatch`. It runs CI first and checks that the tag matches the project version. Tags then publish an amd64/arm64 image to GHCR and the ProperDocs site to GitHub Pages; manual runs only build and scan the image. Set Pages Source to **GitHub Actions** and allow `v*` tags in the `github-pages` environment.
+`.github/workflows/deploy.yml` runs on every push to `main`: it runs CI, builds and signs `ghcr.io/uye-ltd/proxy-service`, and promotes it to `latest`. The `uye-deploy` executor on the server then installs it, so merging into `main` is a production deployment. See the [deployment guide](docs/deployment.md).
 
 ## Docker and Deployment
 
-For hot reload, optionally with local databases:
+For hot reload, optionally with a local database:
 
 ```bash
 cp .env.example .env
@@ -146,26 +171,7 @@ docker compose -f compose.yml -f compose.dev.yml up --build
 docker compose -f compose.yml -f compose.dev.yml --profile postgres up --build
 ```
 
-For a VPS, set `IMAGE_REF=ghcr.io/OWNER/REPO:0.1.0` and the production settings in `.env`, then run `docker compose pull && docker compose up -d`. Set the repository variable `UV_SYNC_EXTRAS` before tagging if the release image needs storage extras. The service binds to `127.0.0.1:8000` on the host. Put your reverse proxy in front of that address and **block `/metrics`** from public access. See the [deployment guide](docs/deployment.md).
-
-## Using This Template
-
-1. Select **Use this template** on GitHub and clone your new repository.
-2. Change the distribution name in `pyproject.toml` and `DISTRIBUTION` in `src/app/main.py`, the project title in README and `properdocs.yml`, `APP_NAME`, and the GitHub URLs. Rename the `app` package only if your project needs a unique import name, and then update `module-name`, imports, import-linter, coverage, MyPy, and documentation generation together.
-3. Choose storage extras, add your own API routers and models, and configure secrets in `.env` or your deployment secret store. Keep `.env` untracked.
-4. Configure GitHub Pages to use GitHub Actions. A `v*` tag runs CI (including a container smoke test), checks the tag against the project version, then publishes the docs and a GHCR image; manual release runs only build and scan the image. The VPS pull and Compose restart are manual.
-
-See the [renaming checklist](docs/notes.md#renaming-the-template) for every file that carries the project name.
-
-### Remove the Examples
-
-The examples are meant to be copied, then deleted. When your first real feature exists, remove:
-
-- greeting: `src/app/services/greeting.py`, `src/app/api/v1/examples.py`, its `include_router` line in `src/app/api/v1/__init__.py`, and the `/examples` assertions in `tests/api/test_app.py` and `tests/api/test_errors.py`
-- notes: `src/app/services/notes.py`, `src/app/infra/storage/notes.py`, `src/app/api/dependencies/notes.py`, `src/app/api/v1/notes.py`, its `include_router` line, `migrations/versions/0001_example_notes.py`, the `NoteRow` import in `migrations/env.py`, the note fakes in `tests/fakes.py`, `tests/contracts/note_unit_of_work.py`, the `test_notes.py` files under `tests/services/`, `tests/api/`, and `tests/infra/`, and the note tests in `tests/integration/`
-- the matching sections in `docs/architecture.md`, `docs/storage.md`, and `docs/getting_started.md`
-
-Then run `uv run poe check`.
+Production is deployed through infra-ansible; see the [deployment guide](docs/deployment.md).
 
 ## Author
 

@@ -4,9 +4,9 @@ Repository conventions for coding agents. This file holds the rules that apply e
 
 ## Project Overview
 
-A GitHub template for a typed FastAPI service with optional async storage clients, Prometheus metrics, and optional OpenTelemetry tracing. Layers: HTTP → services ← infrastructure; see [docs/architecture.md](docs/architecture.md).
+An internal FastAPI service that stores proxies and proxy groups in PostgreSQL, checks them in the background, forwards HTTP and SOCKS5 clients through them (one port per group), and has an HTMX admin interface. Layers: HTTP → services ← infrastructure; see [docs/architecture.md](docs/architecture.md).
 
-Distribution: `fastapi-app` | Package: `app` (`src/app/`) | Environment prefix: `APP_` | Tooling: uv, Python 3.14+
+Distribution: `proxy-service` | Package: `app` (`src/app/`) | Environment prefix: `APP_` | Tooling: uv, Python 3.14+
 
 ## Agent docs
 
@@ -46,7 +46,7 @@ If the default uv cache is not writable (for example, in an agent sandbox) and d
 - Every secret setting is a `SecretStr` and gets step-by-step instructions in a README "Credentials" section in the same change; secrets stay out of logs and reprs.
 - When changing settings, endpoints, storage extras, or deployment, update `.env.example`, README, and the docs.
 - Do not edit generated docs pages (configuration, API reference); edit `Settings` field descriptions and source docstrings instead.
-- Keep `.env` and secrets untracked. To rename the template, follow the [renaming checklist](docs/notes.md#renaming-the-template).
+- Keep `.env` and secrets untracked.
 
 ## Commit Handoff
 
@@ -56,7 +56,7 @@ If the default uv cache is not writable (for example, in an agent sandbox) and d
 
 ## Dependencies
 
-- Put runtime imports in `[project].dependencies`, optional backend drivers in the matching extra (`postgres-raw`, `postgres-orm`, `clickhouse`, `mongodb`, `redis`), development tools in the `dev` group, and documentation tools in the `docs` group.
+- Put runtime imports in `[project].dependencies`, optional backend drivers in the matching extra (`postgres-orm`), development tools in the `dev` group, and documentation tools in the `docs` group.
 - Change dependencies through uv (`uv add`, `uv remove`) so `pyproject.toml` and `uv.lock` change together. Verify the lock with `uv sync --locked --all-extras --all-groups`.
 - Raise a direct dependency's lower bound when code needs a newer API. Verify new or upgraded dependencies against their declared lower bounds and the CI `lowest` job; the locked environment alone does not check them.
 - A new storage backend needs its own extra; a configured backend requires its extra, and the base install stays usable without any of them.
@@ -109,12 +109,15 @@ If the default uv cache is not writable (for example, in an agent sandbox) and d
 
 User documentation: [docs/deployment.md](docs/deployment.md).
 
-- The `Dockerfile` has `base`, `builder`, `development`, and `production` stages. The Python base image is pinned by digest and the uv image by version; Dependabot updates both. `UV_SYNC_EXTRAS` (build argument, from the repository variable in releases) selects storage extras for the production image; the default image has only core dependencies.
+- The `Dockerfile` has `base`, `builder`, `development`, and `production` stages. The Python base image is pinned by digest and the uv image by version; Dependabot updates both. `UV_SYNC_EXTRAS` (build argument) selects extras for the production image; the default is `--extra postgres-orm`.
 - The production image runs one Uvicorn worker as a non-root user, logs to stdout, uses `/live` as its healthcheck, applies pending Debian security updates at build time, and removes `pip`. It trusts proxy headers (`--proxy-headers`) from `FORWARDED_ALLOW_IPS`.
 - `compose.yml` binds the app to `127.0.0.1:${APP_PORT:-8000}`, runs with a read-only root filesystem and a `/tmp` tmpfs, rotates container logs, and has a `migrate` profile service. `FORWARDED_ALLOW_IPS=*` is safe only while the port stays bound to localhost; set proxy addresses otherwise.
-- `compose.dev.yml` adds the hot-reload `development` stage and the optional `postgres`, `redis`, `mongodb`, and `clickhouse` profiles.
+- `compose.dev.yml` adds the hot-reload `development` stage and the optional `postgres` profile.
 - An external reverse proxy terminates TLS and must block public access to `/metrics`. Set HSTS and rate limits there.
-- Releases publish images from `v*` tags only. The VPS update is manual: set `IMAGE_REF` to the released tag, run `docker compose pull && docker compose up -d`; for an ORM deployment, run `docker compose run --rm migrate` first. Roll back by setting an earlier `IMAGE_REF`.
+- Every push to `main` is a production release: `deploy.yml` signs the image and the `uye-deploy` executor installs it. Server settings live in infra-ansible; never change the server by hand.
+- `docker/entrypoint.sh` applies migrations with `APP_POSTGRES_ORM__MIGRATION_DSN` and removes it from the application's environment.
+- `compose.yml` puts the app on the internal network `proxy-net` for consumers. Never publish the gateway ports 8080 to 8199.
+- The service has no authentication. Keep it on internal networks, and never log proxy passwords or URLs with credentials.
 - Lint Dockerfiles with hadolint (pre-commit hook). Verify image changes with `docker build --target production .`.
 
 ## Decisions
