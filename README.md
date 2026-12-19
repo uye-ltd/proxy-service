@@ -2,6 +2,13 @@
 
 Internal service that stores proxies and proxy groups and serves them to other services.
 
+- `GET /api/v1/groups/{slug}/proxies` returns the enabled proxies of a group as JSON with ready-to-use URLs
+- Admin interface at `/admin`: proxies, groups, import of pasted lists, a check button
+- Background checks record status, latency, and exit address of every enabled proxy
+- Proxy passwords are encrypted in PostgreSQL
+
+There is no authentication: anyone who reaches the service can read passwords and change proxies. Expose it only to trusted networks.
+
 ## Stack
 
 - **[FastAPI](https://fastapi.tiangolo.com/)** + **[Uvicorn](https://www.uvicorn.org/)** — async web framework and server
@@ -18,6 +25,9 @@ Internal service that stores proxies and proxy groups and serves them to other s
 - **[commitizen](https://commitizen-tools.github.io/commitizen/)** — Conventional Commits + automated versioning and CHANGELOG
 - **[ProperDocs](https://properdocs.org/)** + **[Material for MkDocs](https://squidfunk.github.io/mkdocs-material/)** — documentation site
 
+- **[Jinja2](https://jinja.palletsprojects.com/)** + **[HTMX](https://htmx.org/)** — admin interface
+- **[HTTPX2](https://pypi.org/project/httpx2/)** — checks through HTTP, HTTPS, and SOCKS5 proxies
+
 ## Requirements
 
 - Python 3.14+ (uv installs the version from `.python-version`)
@@ -28,14 +38,36 @@ Internal service that stores proxies and proxy groups and serves them to other s
 
 
 ```bash
-cp .env.example .env
+cp .env.example .env    # set APP_ENCRYPTION_KEY and uncomment APP_POSTGRES_ORM__DSN
 uv sync --all-extras --all-groups
+docker compose -f compose.yml -f compose.dev.yml --profile postgres up -d postgres
+uv run poe migrate
 uv run poe serve
-curl http://127.0.0.1:8000/live
-curl http://127.0.0.1:8000/ready
 ```
 
-The service starts without a database. Set `APP_POSTGRES_ORM__DSN` to enable storage; it needs the `postgres-orm` extra. See [storage](docs/storage.md).
+Open <http://127.0.0.1:8000>. Without a database the service still starts; its pages and API return 503.
+
+## Serving proxies
+
+```bash
+curl http://127.0.0.1:8000/api/v1/groups
+curl http://127.0.0.1:8000/api/v1/groups/scrapers/proxies
+```
+
+```json
+[
+  {
+    "id": "d0a5b7a6-5a0e-4c0c-9d0f-0d2f3b9b7c11",
+    "url": "socks5://user:p%40ss@203.0.113.10:1080",
+    "scheme": "socks5", "host": "203.0.113.10", "port": 1080,
+    "username": "user", "password": "p@ss",
+    "name": "Frankfurt 1", "country": "DE", "provider": "Example", "paid_until": "2027-01-31",
+    "status": "ok", "checked_at": "2026-12-19T13:00:00Z", "latency_ms": 120, "external_ip": "203.0.113.10"
+  }
+]
+```
+
+`status` is `ok`, `failed`, or `unknown` (not checked yet). Failed proxies are included, so the consumer decides whether to use them. Proxies that are turned off are not. An unknown group returns 404.
 
 The OpenAPI schema is served at `/docs` outside production. See [architecture](docs/architecture.md) for the request flow.
 
@@ -65,7 +97,7 @@ uv run --all-extras --group docs properdocs serve
 uv run --all-extras --group docs properdocs build --strict
 ```
 
-Source is in `docs/`. ProperDocs generates the API reference from public docstrings and the configuration page from `Settings`. The release workflow deploys the site to GitHub Pages.
+Source is in `docs/`. ProperDocs generates the API reference from public docstrings and the configuration page from `Settings`.
 
 ## Versioning & Changelog
 
@@ -73,16 +105,15 @@ This project uses [Conventional Commits](https://www.conventionalcommits.org/) e
 
 ```bash
 uv run cz bump
-git push origin main --tags
 
 uv run cz changelog --dry-run
 ```
 
-Bump type is inferred automatically: `fix:` → patch, `feat:` → minor, `feat!:` / `BREAKING CHANGE` → major (minor while the version is `0.x`). `cz bump` creates the tag locally; pushing it starts the release workflow.
+Bump type is inferred automatically: `fix:` → patch, `feat:` → minor, `feat!:` / `BREAKING CHANGE` → major (minor while the version is `0.x`). Tags do not start a release.
 
 ## Configuration
 
-`app.config.Settings` defines defaults in code and reads `APP_*` environment variables and `.env`. Storage settings are nested with `__`, for example `APP_POSTGRES_ORM__DSN`; the database is enabled when its DSN is set. Secrets are `SecretStr` values; see [Credentials](#credentials). CORS defaults to no browser origins and trusted hosts default to localhost; add your external hostname to `APP_ALLOWED_HOSTS`. OpenAPI docs are disabled when `APP_ENVIRONMENT=production` unless `APP_DOCS_ENABLED=true`. See [.env.example](.env.example) and the generated configuration page in the documentation site.
+`app.config.Settings` defines defaults in code and reads `APP_*` environment variables and `.env`. Storage settings are nested with `__`, for example `APP_POSTGRES_ORM__DSN`; the database is enabled when its DSN is set and then requires `APP_ENCRYPTION_KEY`. Secrets are `SecretStr` values; see [Credentials](#credentials). CORS defaults to no browser origins and trusted hosts default to localhost; add your external hostname to `APP_ALLOWED_HOSTS`. OpenAPI docs are disabled when `APP_ENVIRONMENT=production` unless `APP_DOCS_ENABLED=true`. See [.env.example](.env.example) and the generated configuration page in the documentation site.
 
 ## Credentials
 
@@ -90,6 +121,8 @@ Secret settings are `SecretStr` values, masked in logs and reprs. Set them in th
 
 | Variable | How to obtain it |
 | --- | --- |
+| `APP_ENCRYPTION_KEY` | Generate it once with `openssl rand -hex 32`. It encrypts proxy passwords in the database. Keep a copy outside the server: database backups do not contain it, and passwords cannot be recovered without it |
+| `APP_POSTGRES_ORM__MIGRATION_DSN` | Optional. URL of the role that owns the schema, in the same format as `APP_POSTGRES_ORM__DSN`. When it is set, the container applies migrations before it starts and removes the variable from the application's environment |
 | `APP_POSTGRES_ORM__DSN` | SQLAlchemy URL of a PostgreSQL database, `postgresql+psycopg://USER:PASSWORD@HOST:5432/DB`. Create the role and database (`CREATE ROLE ... LOGIN PASSWORD '...'`; `CREATE DATABASE ... OWNER ...`), or use the managed provider's connection string with the `+psycopg` driver. Also used by Alembic migrations |
 
 For a local database, the `postgres` profile in `compose.dev.yml` starts PostgreSQL with the development credentials shown in `.env.example`. Do not reuse them in production. URL-encode special characters in passwords.
@@ -98,8 +131,11 @@ For a local database, the `postgres` profile in `compose.dev.yml` starts Postgre
 
 ```text
 src/app/services/       use cases, service types, errors, and ports for external services
+src/app/web/            admin interface: pages, templates, static files
 src/app/api/            HTTP routes, schemas, error handlers and dependency wiring
 src/app/infra/storage/  database client and repository adapters
+src/app/infra/          password encryption and the proxy checker
+src/app/worker.py       background checks
 src/app/config/         Pydantic Settings with environment overrides and code defaults
 src/app/core/           logs, middleware, problem details, metrics, tracing
 migrations/             Alembic environment
@@ -109,9 +145,9 @@ compose.dev.yml         development override with hot reload and a PostgreSQL pr
 
 ## CI/CD
 
-`.github/workflows/ci.yml` runs on every push and pull request. The `test` job runs on Ubuntu only because the service targets Linux. Jobs cover formatting, lint, import-linter contracts, strict MyPy, tests with a 95% coverage gate, tests against the lowest allowed direct dependencies, a migrated PostgreSQL integration test with `alembic check`, package, docs, and container builds with a container smoke test, a dependency audit, and an image vulnerability scan (CRITICAL/HIGH with an available fix).
+`.github/workflows/ci.yml` runs on pull requests and before every release. The `test` job runs on Ubuntu only because the service targets Linux. Jobs cover formatting, lint, import-linter contracts, strict MyPy, tests with a 95% coverage gate, tests against the lowest allowed direct dependencies, a migrated PostgreSQL integration test with `alembic check`, package, docs, and container builds with a container smoke test, a dependency audit, and an image vulnerability scan (CRITICAL/HIGH with an available fix).
 
-`.github/workflows/release.yml` runs on version tags (`v*`) or via `workflow_dispatch`. It runs CI first and checks that the tag matches the project version. Tags then publish an amd64/arm64 image to GHCR and the ProperDocs site to GitHub Pages; manual runs only build and scan the image. Set Pages Source to **GitHub Actions** and allow `v*` tags in the `github-pages` environment.
+`.github/workflows/deploy.yml` runs on every push to `main`: it runs CI, builds and signs `ghcr.io/uye-ltd/proxy-service`, and promotes it to `latest`. The `uye-deploy` executor on the server then installs it, so merging into `main` is a production deployment. See the [deployment guide](docs/deployment.md).
 
 ## Docker and Deployment
 
@@ -123,7 +159,7 @@ docker compose -f compose.yml -f compose.dev.yml up --build
 docker compose -f compose.yml -f compose.dev.yml --profile postgres up --build
 ```
 
-For a VPS, set `IMAGE_REF=ghcr.io/uye-ltd/proxy-service:0.1.0` and the production settings in `.env`, then run `docker compose pull && docker compose up -d`. The service binds to `127.0.0.1:8000` on the host. Put your reverse proxy in front of that address and **block `/metrics`** from public access. See the [deployment guide](docs/deployment.md).
+Production is deployed through infra-ansible; see the [deployment guide](docs/deployment.md).
 
 ## Author
 

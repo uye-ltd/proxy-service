@@ -17,7 +17,7 @@ curl http://127.0.0.1:8000/live
 curl http://127.0.0.1:8000/ready
 ```
 
-To use a local database, start it with `docker compose -f compose.yml -f compose.dev.yml --profile postgres up -d postgres`, set `APP_POSTGRES_ORM__DSN=postgresql+psycopg://app:app@localhost:5432/app`, and run `uv run poe migrate`.
+To use a local database, start it with `docker compose -f compose.yml -f compose.dev.yml --profile postgres up -d postgres`, set `APP_POSTGRES_ORM__DSN=postgresql+psycopg://app:app@localhost:5432/app` and `APP_ENCRYPTION_KEY` (`openssl rand -hex 32`), and run `uv run poe migrate`. The admin interface is at <http://127.0.0.1:8000/admin>.
 
 ## Quality checks
 

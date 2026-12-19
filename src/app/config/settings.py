@@ -11,6 +11,10 @@ class PostgresOrmSettings(BaseModel):
     """SQLAlchemy async engine used by the ORM adapters and Alembic."""
 
     dsn: SecretStr = Field(description="SQLAlchemy URL, for example postgresql+psycopg://...")
+    migration_dsn: SecretStr | None = Field(
+        default=None,
+        description="URL of the schema owner; the container then applies migrations at startup",
+    )
     pool_size: int = Field(default=5, ge=1, description="Persistent connections in the pool")
     max_overflow: int = Field(default=10, ge=0, description="Extra connections above pool_size")
     pool_timeout: float = Field(default=10.0, gt=0, description="Seconds to wait for a pooled one")

@@ -18,11 +18,11 @@ target_metadata = Base.metadata
 
 
 def get_url() -> str:
-    """Return the configured async PostgreSQL DSN."""
+    """Return the DSN of the schema owner, or the application DSN."""
     orm = load_settings().postgres_orm
     if orm is None:
         raise RuntimeError("APP_POSTGRES_ORM__DSN is required for Alembic")
-    return orm.dsn.get_secret_value()
+    return (orm.migration_dsn or orm.dsn).get_secret_value()
 
 
 def run_migrations_offline() -> None:

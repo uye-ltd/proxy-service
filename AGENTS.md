@@ -4,7 +4,7 @@ Repository conventions for coding agents. This file holds the rules that apply e
 
 ## Project Overview
 
-An internal FastAPI service that stores proxies and proxy groups in PostgreSQL and serves them to other services. Layers: HTTP → services ← infrastructure; see [docs/architecture.md](docs/architecture.md).
+An internal FastAPI service that stores proxies and proxy groups in PostgreSQL, checks them in the background, serves them to other services, and has an HTMX admin interface. Layers: HTTP → services ← infrastructure; see [docs/architecture.md](docs/architecture.md).
 
 Distribution: `proxy-service` | Package: `app` (`src/app/`) | Environment prefix: `APP_` | Tooling: uv, Python 3.14+
 
@@ -114,7 +114,9 @@ User documentation: [docs/deployment.md](docs/deployment.md).
 - `compose.yml` binds the app to `127.0.0.1:${APP_PORT:-8000}`, runs with a read-only root filesystem and a `/tmp` tmpfs, rotates container logs, and has a `migrate` profile service. `FORWARDED_ALLOW_IPS=*` is safe only while the port stays bound to localhost; set proxy addresses otherwise.
 - `compose.dev.yml` adds the hot-reload `development` stage and the optional `postgres` profile.
 - An external reverse proxy terminates TLS and must block public access to `/metrics`. Set HSTS and rate limits there.
-- Releases publish images from `v*` tags only. The VPS update is manual: set `IMAGE_REF` to the released tag, run `docker compose pull && docker compose up -d`; run `docker compose run --rm migrate` first. Roll back by setting an earlier `IMAGE_REF`.
+- Every push to `main` is a production release: `deploy.yml` signs the image and the `uye-deploy` executor installs it. Server settings live in infra-ansible; never change the server by hand.
+- `docker/entrypoint.sh` applies migrations with `APP_POSTGRES_ORM__MIGRATION_DSN` and removes it from the application's environment.
+- The service has no authentication. Keep it on internal networks, and never log proxy passwords or URLs with credentials.
 - Lint Dockerfiles with hadolint (pre-commit hook). Verify image changes with `docker build --target production .`.
 
 ## Decisions

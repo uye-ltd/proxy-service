@@ -1,6 +1,6 @@
 # Observability and HTTP settings
 
-Each HTTP request receives a UUID `X-Request-ID`. A valid incoming UUID is preserved; other values are replaced. The ID is bound to structlog context and returned in the response. Responses also include `X-Content-Type-Options`, `X-Frame-Options`, and `Referrer-Policy` security headers; configure HSTS at the TLS reverse proxy. JSON access logs include method, route template (with router prefixes), status, duration, and client address. `/live`, `/ready`, and `/metrics` are measured but not access-logged. When tracing is active, every log record carries `trace_id` and `span_id`. Uvicorn's own access log is disabled, and unexpected exceptions are logged once as `unhandled_error` with the request ID. Set `APP_LOG_FORMAT=console` for readable local logs; it is the default in development. Paths are reported as route templates to prevent metric label cardinality from growing with path parameters.
+Each HTTP request receives a UUID `X-Request-ID`. A valid incoming UUID is preserved; other values are replaced. The ID is bound to structlog context and returned in the response. Responses also include `X-Content-Type-Options`, `X-Frame-Options`, and `Referrer-Policy` security headers; admin pages add a content security policy; configure HSTS at the TLS reverse proxy. JSON access logs include method, route template (with router prefixes), status, duration, and client address. `/live`, `/ready`, and `/metrics` are measured but not access-logged. When tracing is active, every log record carries `trace_id` and `span_id`. Uvicorn's own access log is disabled, and unexpected exceptions are logged once as `unhandled_error` with the request ID. Set `APP_LOG_FORMAT=console` for readable local logs; it is the default in development. Paths are reported as route templates to prevent metric label cardinality from growing with path parameters.
 
 `/metrics` publishes these application metrics:
 
@@ -9,6 +9,8 @@ Each HTTP request receives a UUID `X-Request-ID`. A valid incoming UUID is prese
 | `app_http_requests_total` | Completed requests by method, route template, and status |
 | `app_http_request_duration_seconds` | Request latency histogram by method and route template |
 | `app_http_requests_in_progress` | HTTP requests currently being handled |
+| `app_proxy_checks_total` | Proxy checks by result: `ok`, `timeout`, `proxy`, `connection`, or `response` |
+| `app_proxy_check_duration_seconds` | Duration histogram of proxy checks |
 | `app_storage_available` | Latest availability probe for each configured backend: 1 up, 0 down |
 | `app_database_operations_total` | PostgreSQL operations by operation name and result |
 | `app_database_operation_duration_seconds` | Duration histogram for PostgreSQL operations |

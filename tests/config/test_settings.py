@@ -139,3 +139,12 @@ def test_database_requires_an_encryption_key() -> None:
         TestClient(create_app(Settings(environment="test", postgres_orm=orm))),
     ):
         pass
+
+
+def test_owner_dsn_is_a_secret() -> None:
+    orm = PostgresOrmSettings(
+        dsn=SecretStr("postgresql+psycopg://app@db/app"),
+        migration_dsn=SecretStr("postgresql+psycopg://owner:hunter2@db/app"),
+    )
+
+    assert "hunter2" not in repr(orm)

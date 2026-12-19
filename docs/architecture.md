@@ -5,6 +5,7 @@
 | Layer | Location | Responsibility | Allowed inward imports |
 | --- | --- | --- | --- |
 | Services | `app/services/` | Use cases, their transport-independent types, errors, and ports (`Protocol` interfaces) | Services and Python standard library |
+| Admin interface | `app/web/` | Server-rendered pages, forms, same-origin check | API dependencies and services |
 | HTTP interface | `app/api/v1/`, `app/api/errors.py` and other routers | Pydantic wire schemas, status codes, error mapping and thin HTTP handlers | Services and result types |
 | Infrastructure | `app/infra/` (`storage/` for the current clients) | External clients, connection lifecycle, readiness, and concrete adapters for service ports | Service ports, types, and configuration |
 | Composition | `app/main.py`, `app/container.py`, and `app/api/dependencies/` | Build the FastAPI app and connect HTTP dependencies to concrete adapters | All layers as needed |
@@ -33,6 +34,12 @@ Import-linter checks these boundaries with `uv run poe lint-imports`; contracts 
 3. An adapter in `app/infra/storage/` implements the port. A dependency in `app/api/dependencies/` constructs or retrieves that adapter from lifespan-managed clients through the storage provider.
 4. `app/main.py` owns process-level setup and shutdown. The operational `/live`, `/ready`, and `/metrics` routes may access infrastructure state directly because they are not business use cases.
 
+## Proxy checks
+
+`app/worker.py` runs `check_enabled_proxies()` at startup and then every `APP_CHECK__INTERVAL` seconds when a database is configured. `HttpProxyChecker` requests `APP_CHECK__URL`, a service that returns the caller's IP address, through each proxy. The check button uses the same checker for one proxy, enabled or not. No transaction is open during a network request. A failed run, for example while the database is down, is logged and repeated after the interval.
+
+Checks connect to the configured proxy addresses and send their credentials there. Failures are stored as categories (`timeout`, `proxy`, `connection`, `response`); exception texts are neither stored nor logged because they can contain addresses or credentials.
+
 ## Errors
 
 Use cases raise service errors; `app/api/errors.py` renders them as RFC 9457 `application/problem+json` responses.
@@ -42,6 +49,8 @@ Use cases raise service errors; `app/api/errors.py` renders them as RFC 9457 `ap
 | `ServiceError` | `Exception` | Base for expected use-case failures; has no handler of its own |
 | `NotFoundError` | `ServiceError` | 404 |
 | `ConflictError` | `ServiceError` | 409 |
+| `InvalidInputError` | `ServiceError` | 422 |
+| `UnavailableError` | `ServiceError` | 503 |
 
 Request validation failures return 422, other HTTP exceptions keep their status, and unhandled exceptions return 500; a missing or unavailable backend returns 503. Add a `ServiceError` subclass and one `ERROR_STATUS` entry in `app/api/errors.py` for each new kind of expected failure; subclasses inherit the status of the nearest mapped base class.
 
@@ -63,7 +72,7 @@ task = asyncio.create_task(worker(), context=contextvars.Context())
 ## Resource and transaction ownership
 
 - `app/infra/storage/` creates configured clients and registers cleanup as each client is created. The app lifespan owns the manager and closes it on shutdown or failed startup. A failed close is logged while cleanup continues for the other clients.
-- Each backend is a typed `BackendSpec` in `app/infra/storage/base.py`; `StorageManager.get(SPEC)` returns its client and owns the lifecycle. HTTP providers use it through `acquire(storage, SPEC)`, translate missing or unavailable resources into 503 responses, and acquire request-scoped sessions. A use case decides which operations form one transaction; the concrete adapter or unit of work performs the commit or rollback. Do not commit inside each CRUD method.
+- Each backend is a typed `BackendSpec` in `app/infra/storage/base.py`; `StorageManager.get(SPEC)` returns its client and owns the lifecycle. HTTP providers use it through `AppContainer.unit_of_work_factory()`, translate missing or unavailable resources into 503 responses, and acquire request-scoped sessions. A use case decides which operations form one transaction; the concrete adapter or unit of work performs the commit or rollback. Do not commit inside each CRUD method.
 - A use case commits before the route returns its response. A unit of work rolls back any still-active transaction on exit, including after an exception.
 
 The base app must not require a database or credentials at startup.

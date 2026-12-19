@@ -1,38 +1,35 @@
-# Docker and VPS deployment
+# Deployment
 
 ## Local development
 
 ```bash
 cp .env.example .env
-docker compose -f compose.yml -f compose.dev.yml up --build
+docker compose -f compose.yml -f compose.dev.yml --profile postgres up --build
 ```
 
-The development stage installs all extras and the dev group, mounts `src/`, and reloads on code changes. It binds to host localhost. Add `--profile postgres` to start a local database.
+The development stage installs all extras and the dev group, mounts `src/`, and reloads on code changes. It binds to host localhost. Run migrations with `docker compose -f compose.yml -f compose.dev.yml run --rm migrate`.
 
-## Release and VPS
+## Release
 
-The release workflow runs for a `v*` tag and can also be started manually. It first runs the full CI workflow (which smoke-tests the container by waiting for `200` on `/live`); on tags it checks that the tag matches the project version. It then scans the image with Trivy (CRITICAL/HIGH vulnerabilities that have a fix fail the release) and, on tags only, publishes a production image for `linux/amd64` and `linux/arm64` to `ghcr.io/uye-ltd/proxy-service` with the tags `X.Y.Z`, `X.Y`, `latest`, and `sha-…`, and deploys the ProperDocs site to GitHub Pages. Manual runs build and scan the image but neither push it nor deploy the docs. Set Pages Source to **GitHub Actions** and permit `v*` tags in the `github-pages` environment. GHCR permissions are granted to the release workflow through `GITHUB_TOKEN`. The image includes the `postgres-orm` extra. If the image is private, authenticate Docker on the VPS before pulling.
+Every push to `main` runs `.github/workflows/deploy.yml`: CI, then a production image signed with cosign and tagged with the commit SHA, then promotion of the signed digest to `latest`. The `uye-deploy` executor on the server verifies the signature, the branch history, and both tags, starts the image, checks its health, and returns to the previous digest when the check fails. Merging into `main` is therefore a production deployment.
 
-On the VPS, place `compose.yml` and a private `.env` file in one directory. Set `IMAGE_REF` to the exact released image (for example `ghcr.io/uye-ltd/proxy-service:0.1.0`), `APP_ENVIRONMENT=production`, `APP_ALLOWED_HOSTS` to your public hostname, and any required service settings. Then:
+The server configuration is in infra-ansible: the Compose manifest, networks, settings, and the encryption key. Never change it on the server by hand.
 
-```bash
-docker compose pull
-docker compose up -d
-docker compose ps
-curl http://127.0.0.1:8000/ready
-```
+## Container
 
-The service listens on `127.0.0.1:${APP_PORT:-8000}` of the VPS. Terminate TLS in an external Caddy, Nginx, or Traefik reverse proxy, pass requests to that address, and block `/metrics` publicly. Set HSTS and any request rate limits at the reverse proxy. Allow your Prometheus scraper to reach the internal address. Uvicorn runs with `--proxy-headers`, and Compose sets `FORWARDED_ALLOW_IPS=*` so access logs show the real client address; this is safe only because the port is bound to the host's localhost. Set `FORWARDED_ALLOW_IPS` to your proxy addresses if the port is reachable otherwise. For example, a Caddyfile can deny public metrics while routing API requests:
+- Runs as UID 10001 with a read-only root filesystem and a `/tmp` tmpfs, logs to stdout, and uses `/live` as its healthcheck. One Uvicorn worker serves HTTP and runs the background checks; do not start several replicas, because each would check every proxy.
+- When `APP_POSTGRES_ORM__MIGRATION_DSN` is set, the entrypoint applies migrations as the schema owner, removes the variable, and starts the application with the DML-only `APP_POSTGRES_ORM__DSN`. Keep migrations compatible with the previous image, because a rollback does not undo them.
+- `APP_POSTGRES_ORM__POOL_SIZE` plus `APP_POSTGRES_ORM__MAX_OVERFLOW` must stay below the connection limit of the database.
 
-```caddyfile
-api.example.com {
-    @metrics path /metrics
-    respond @metrics 404
-    header Strict-Transport-Security "max-age=31536000"
-    reverse_proxy 127.0.0.1:8000
-}
-```
+## Network access
 
-Set `APP_ALLOWED_HOSTS=["api.example.com"]` for this example. Scrape Prometheus directly from localhost on the VPS. Run `docker compose run --rm migrate` with the new image before routing traffic to it. The container runs as a non-root user with a read-only root filesystem and a `/tmp` tmpfs; it writes logs to stdout, and Compose rotates them at 3 × 10 MB. Docker stops the app with a 30-second grace period, and Uvicorn finishes in-flight requests for up to 20 seconds.
+The service has no authentication. Access is limited by the network:
 
-`/live` is the container healthcheck; use `/ready` for traffic admission. No automatic SSH deployment occurs. To roll back, set `IMAGE_REF` to an earlier tag and repeat the pull/up commands.
+- Containers on the server join `proxy-net` and call `http://proxy-service:8000`.
+- infra-edge serves `https://proxy.uye.rocks` to the LAN and VPN only, terminates TLS, and blocks `/metrics`.
+
+`APP_ALLOWED_HOSTS` must list both names; it also protects against DNS rebinding. The admin interface rejects changes that come from other sites.
+
+## Encryption key
+
+Ansible generates `APP_ENCRYPTION_KEY` on the server once. Database backups do not include it. Keep a copy in a password manager: without it the stored proxy passwords cannot be recovered.

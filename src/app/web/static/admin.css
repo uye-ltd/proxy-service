@@ -79,7 +79,7 @@ legend { padding: 0; margin-bottom: 0.25rem; }
 .empty { padding: 2rem 0; }
 .count { color: var(--quiet); margin: 0 0 0.4rem; }
 
-.scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: 5px; }
+.scroll { position: relative; overflow-x: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: 5px; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; vertical-align: top; padding: 0.7rem 0.9rem; }
 th { font-weight: 500; color: var(--quiet); font-size: 0.87rem; }
@@ -117,6 +117,15 @@ tbody tr { border-top: 1px solid var(--rule); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #notice { position: fixed; inset: auto 1rem 1rem auto; max-width: min(28rem, calc(100vw - 2rem)); padding: 0.8rem 1rem; background: var(--bad); color: var(--ground); border-radius: 5px; }
 
-@media (max-width: 40rem) {
+/* Narrow screens show each row as a block instead of scrolling sideways. */
+@media (max-width: 48rem) {
   main, .site { padding-inline: 1rem; }
+  thead { display: none; }
+  tr, td { display: block; }
+  tbody tr { padding: 0.7rem 0.9rem; }
+  td { padding: 0.15rem 0; }
+  td:empty { display: none; }
+  .actions { text-align: left; white-space: normal; padding-top: 0.5rem; }
+  .route { grid-template-columns: 1fr; gap: 0.2rem; min-width: 0; }
+  .line { transform: none; height: 1.7em; margin-bottom: 0.5rem; }
 }

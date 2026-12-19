@@ -41,4 +41,4 @@ update_changelog_on_bump = true
 major_version_zero = true
 ```
 
-The `commit-msg` hook checks Conventional Commit format. A `v*` tag runs the release workflow, which publishes the image and the docs.
+The `commit-msg` hook checks Conventional Commit format. Versions and tags are informational: releases follow `main` (see [deployment](deployment.md)).

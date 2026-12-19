@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, dev]
+    branches: [dev]
   pull_request:
     branches: [main, dev]
   workflow_call:
@@ -130,3 +130,6 @@ jobs:
             docker logs smoke
             exit 1
           fi
+          # The wheel must contain the admin interface's static files.
+          curl --silent --show-error --fail --output /dev/null \
+            --header "Host: localhost" http://127.0.0.1:8000/admin/static/admin.css
