@@ -1,6 +1,7 @@
 from dataclasses import replace
+from datetime import date
 
-from app.services.models import CheckResult
+from app.services.models import CheckResult, Details
 from app.services.routing import Rotation, Route, load_routes
 from tests.contracts.unit_of_work import make_group, make_proxy, save
 from tests.fakes import FakeUnitOfWork
@@ -14,6 +15,25 @@ async def test_routes_contain_enabled_proxies_of_groups_with_a_port() -> None:
     await save(lambda: uow, served, empty, hidden, proxy, disabled)
 
     assert await load_routes(uow) == [Route(8080, served, (proxy,)), Route(8081, empty, ())]
+
+
+def test_route_counts_working_proxies_and_paid_days() -> None:
+    today = date(2026, 12, 19)
+    ok, failed = CheckResult(status="ok"), CheckResult(status="failed")
+    late = make_proxy("a.test", check=ok, details=Details(paid_until=date(2027, 1, 1)))
+    soon = make_proxy("b.test", check=failed, details=Details(paid_until=date(2026, 12, 20)))
+    expired = make_proxy("c.test", details=Details(paid_until=date(2026, 12, 17)))
+    undated = make_proxy("d.test", check=ok)
+
+    cases = [
+        ((late, soon, undated), 2, 1),
+        ((late, expired), 1, -2),
+        ((undated,), 1, None),
+        ((), 0, None),
+    ]
+    for proxies, working, days in cases:
+        route = Route(8080, make_group(), proxies)
+        assert (route.working, route.paid_days_left(today)) == (working, days)
 
 
 def test_proxies_take_turns_and_failed_ones_come_last() -> None:

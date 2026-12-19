@@ -60,6 +60,17 @@ GATEWAY_ACTIVE: Final[Gauge] = Gauge(
     "Gateway connections currently open",
 )
 
+GROUP_WORKING_PROXIES: Final[Gauge] = Gauge(
+    "app_group_working_proxies",
+    "Enabled proxies of a served group that passed their latest check",
+    ["group"],
+)
+GROUP_PAID_DAYS_LEFT: Final[Gauge] = Gauge(
+    "app_group_paid_days_left",
+    "Days until the earliest payment end among the enabled proxies of a served group",
+    ["group"],
+)
+
 
 @asynccontextmanager
 async def observe_database_operation(backend: str, operation: str) -> AsyncIterator[None]:

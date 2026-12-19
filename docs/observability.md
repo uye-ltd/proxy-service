@@ -14,9 +14,21 @@ Each HTTP request receives a UUID `X-Request-ID`. A valid incoming UUID is prese
 | `app_gateway_connections_total` | Finished gateway connections by client protocol (`connect`, `http`, `socks5`, `unknown`) and result: `ok`, `failed`, `no_proxies`, `bad_request`, or `aborted` |
 | `app_gateway_attempts_total` | Attempts to use a proxy by result: `ok`, `timeout`, `connection`, `proxy`, or `target` |
 | `app_gateway_connections_active` | Gateway connections currently open |
+| `app_group_working_proxies` | Enabled proxies that passed their latest check, by group slug |
+| `app_group_paid_days_left` | Days until the earliest "Paid until" date among the enabled proxies, by group slug; 0 on the last day, negative after it |
 | `app_storage_available` | Latest availability probe for each configured backend: 1 up, 0 down |
 | `app_database_operations_total` | PostgreSQL operations by operation name and result |
 | `app_database_operation_duration_seconds` | Duration histogram for PostgreSQL operations |
+
+The group metrics cover groups with a gateway port and are refreshed every `APP_GATEWAY__REFRESH_INTERVAL` seconds. They are absent when the gateway is disabled, and keep their last values while the database is unavailable. A group without payment dates has no `app_group_paid_days_left`. The "Paid until" column of the admin interface shows which proxy has to be paid; turn off a proxy that is not renewed to exclude it. Proxies that have not been checked do not count as working. Example alert rules:
+
+```yaml
+- alert: ProxyGroupDown
+  expr: app_group_working_proxies == 0
+  for: 15m
+- alert: ProxyPaymentDue
+  expr: app_group_paid_days_left <= 3
+```
 
 The Prometheus client also exposes its default Python and process metrics. `/metrics` runs the same bounded, concurrent storage probes as `/ready` before exporting, reusing a result younger than `APP_READINESS_CACHE_TTL`. Use bounded operation names for database metrics. Avoid raw paths, IDs, query text, or user data in labels. `/metrics` shares the application port and must be restricted by the external reverse proxy. The production Compose file binds the application only to host localhost. The default container uses one worker, avoiding Prometheus multiprocess setup.
 

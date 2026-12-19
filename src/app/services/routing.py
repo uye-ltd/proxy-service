@@ -1,6 +1,7 @@
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from typing import final
 from uuid import UUID
 
@@ -16,6 +17,16 @@ class Route:
     port: int
     group: Group
     proxies: tuple[Proxy, ...]
+
+    @property
+    def working(self) -> int:
+        """Count the proxies that passed their latest check."""
+        return sum(proxy.check.status == "ok" for proxy in self.proxies)
+
+    def paid_days_left(self, today: date) -> int | None:
+        """Return the days until the earliest payment end; negative once it has passed."""
+        dates = [proxy.details.paid_until for proxy in self.proxies if proxy.details.paid_until]
+        return (min(dates) - today).days if dates else None
 
 
 async def load_routes(unit_of_work: UnitOfWork) -> list[Route]:

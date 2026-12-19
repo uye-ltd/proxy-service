@@ -1,8 +1,10 @@
 import asyncio
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 from pydantic import SecretStr
 
 from app import main, worker
@@ -11,7 +13,10 @@ from app.container import AppContainer
 from app.infra.gateway.server import Gateway
 from app.infra.storage.base import StorageManager
 from app.main import create_app
-from app.worker import run_checks, run_gateway
+from app.services.models import CheckResult, Details
+from app.services.routing import Route
+from app.worker import record_groups, run_checks, run_gateway
+from tests.contracts.unit_of_work import make_group, make_proxy
 from tests.fakes import FakeChecker, make_handle
 
 
@@ -105,3 +110,23 @@ async def test_gateway_keeps_its_routes_during_an_outage(monkeypatch: pytest.Mon
     assert apply.await_count == loads.await_count - 2
     log.exception.assert_called_once_with("gateway_refresh_failed")
     close.assert_awaited_once_with()
+
+
+def test_group_metrics_follow_the_served_groups() -> None:
+    def sample(name: str, group: str) -> float | None:
+        return REGISTRY.get_sample_value(f"app_group_{name}", {"group": group})
+
+    details = Details(paid_until=datetime.now(UTC).date() + timedelta(days=30))
+    proxy = make_proxy(check=CheckResult(status="ok"), details=details)
+    paid, empty = make_group("paid", 8080), make_group("empty", 8081)
+
+    record_groups([Route(8080, paid, (proxy,)), Route(8081, empty, ())])
+    assert sample("working_proxies", "paid") == 1
+    # The day may change between the two readings of the clock.
+    assert sample("paid_days_left", "paid") in {29, 30}
+    assert sample("working_proxies", "empty") == 0
+    assert sample("paid_days_left", "empty") is None
+
+    record_groups([])
+    assert sample("working_proxies", "paid") is None
+    assert sample("paid_days_left", "paid") is None
