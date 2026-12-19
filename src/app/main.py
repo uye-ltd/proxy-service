@@ -21,6 +21,7 @@ from app.container import AppContainer
 from app.core.logging import configure_logging
 from app.core.middleware import RequestMiddleware
 from app.core.telemetry import configure_tracing
+from app.infra.crypto import PasswordCipher
 from app.infra.storage.base import StorageManager
 
 DISTRIBUTION: Final[str] = "proxy-service"
@@ -37,6 +38,15 @@ def operation_id(route: APIRoute) -> str:
     return f"{route.tags[0]}-{route.name}" if route.tags else route.name
 
 
+def create_cipher(settings: Settings) -> PasswordCipher | None:
+    """Create the password cipher, which a configured database requires."""
+    if settings.encryption_key is not None:
+        return PasswordCipher(settings.encryption_key.get_secret_value())
+    if settings.postgres_orm is not None:
+        raise RuntimeError("APP_ENCRYPTION_KEY is required when APP_POSTGRES_ORM__DSN is set")
+    return None
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build an application with isolated settings and storage lifecycle."""
     config = settings if settings is not None else load_settings()
@@ -49,6 +59,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             async with AsyncExitStack() as cleanup:
                 if tracer_provider is not None:
                     cleanup.callback(tracer_provider.shutdown)
+                cipher = create_cipher(config)
                 storage = StorageManager(
                     readiness_timeout=config.readiness_timeout,
                     readiness_cache_ttl=config.readiness_cache_ttl,
@@ -56,7 +67,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await storage.open(config)
                 cleanup.push_async_callback(storage.close)
                 structlog.get_logger().info("application_started", environment=config.environment)
-                yield {"container": AppContainer(settings=config, storage=storage)}
+                yield {"container": AppContainer(config, storage, cipher)}
         finally:
             structlog.get_logger().info("application_stopped")
 

@@ -96,7 +96,12 @@ async def test_readiness_is_cached_and_bounded() -> None:
 def test_ready_is_503_for_unavailable_backend(fake_backends: AsyncMock) -> None:
     check = AsyncMock(side_effect=ConnectionError("down"))
     fake_backends.return_value = make_handle(object(), check)
-    settings = Settings(environment="test", readiness_cache_ttl=0, postgres_orm=ORM_SETTINGS)
+    settings = Settings(
+        environment="test",
+        readiness_cache_ttl=0,
+        postgres_orm=ORM_SETTINGS,
+        encryption_key=SecretStr("ab" * 32),
+    )
 
     with TestClient(create_app(settings), base_url="http://localhost") as client:
         assert client.get("/live").status_code == 200

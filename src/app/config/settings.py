@@ -1,7 +1,8 @@
+import re
 from collections.abc import Iterator
 from typing import Literal
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, field_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -24,6 +25,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_nested_delimiter="__",
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     name: str = Field(
@@ -75,7 +77,19 @@ class Settings(BaseSettings):
         ge=0,
         description="Seconds to reuse the last readiness result",
     )
+    encryption_key: SecretStr | None = Field(
+        default=None,
+        description="Key for stored proxy passwords, 64 hex characters; required with a database",
+    )
     postgres_orm: PostgresOrmSettings | None = None
+
+    @field_validator("encryption_key")
+    @classmethod
+    def check_encryption_key(cls, value: SecretStr | None) -> SecretStr | None:
+        """Reject a malformed key at startup."""
+        if value is not None and not re.fullmatch(r"[0-9a-fA-F]{64}", value.get_secret_value()):
+            raise ValueError("must be 64 hexadecimal characters")
+        return value
 
     @property
     def resolved_log_format(self) -> Literal["json", "console"]:

@@ -6,10 +6,11 @@ from typing import Annotated, Final
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
+from pydantic import SecretStr, ValidationError
 
 from app.api.dependencies.config import get_config
 from app.api.dependencies.storage import get_storage
-from app.config import Settings, load_settings
+from app.config import PostgresOrmSettings, Settings, load_settings
 from app.config.settings import env_fields
 from app.infra.storage.base import StorageManager
 from app.main import create_app
@@ -114,3 +115,27 @@ def test_no_app_variables_leak_into_tests() -> None:
 
 def test_every_setting_has_a_description() -> None:
     assert [name for name, field in env_fields() if not field.description] == []
+
+
+def test_malformed_encryption_key_is_rejected_without_echo() -> None:
+    with pytest.raises(ValidationError) as error:
+        Settings(encryption_key=SecretStr("hunter2"))
+    assert "hunter2" not in str(error.value)
+
+
+def test_malformed_key_from_environment_is_not_echoed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", "hunter2")
+
+    with pytest.raises(ValidationError) as error:
+        load_settings()
+    assert "hunter2" not in str(error.value)
+
+
+def test_database_requires_an_encryption_key() -> None:
+    orm = PostgresOrmSettings(dsn=SecretStr("postgresql+psycopg://localhost/app"))
+
+    with (
+        pytest.raises(RuntimeError, match="APP_ENCRYPTION_KEY is required"),
+        TestClient(create_app(Settings(environment="test", postgres_orm=orm))),
+    ):
+        pass

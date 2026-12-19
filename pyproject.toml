@@ -29,6 +29,7 @@ dependencies = [
     "opentelemetry-sdk>=1.45.1",
     "opentelemetry-exporter-otlp-proto-http>=1.45.1",
     "opentelemetry-instrumentation-fastapi>=0.66b2",
+    "cryptography>=46.0.0",
 ]
 
 [project.urls]
@@ -262,6 +263,7 @@ forbidden_modules = [
     "pydantic_settings",
     "sqlalchemy",
     "psycopg",
+    "cryptography",
     "app.api",
     "app.infra",
     "app.core",
@@ -297,7 +299,7 @@ exhaustive = true
 name = "Service modules layers"
 type = "layers"
 containers = ["app.services"]
-layers = ["errors"]
+layers = ["proxy_import", "groups | proxies", "ports", "models", "errors"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -311,7 +313,7 @@ exhaustive = true
 name = "API dependency providers layers"
 type = "layers"
 containers = ["app.api.dependencies"]
-layers = ["config", "storage", "container"]
+layers = ["config | registry", "storage", "container"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -322,10 +324,17 @@ layers = ["middleware", "logging | metrics | problems | telemetry"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
+name = "Infrastructure modules layers"
+type = "layers"
+containers = ["app.infra"]
+layers = ["storage", "crypto"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
 name = "Storage modules layers"
 type = "layers"
 containers = ["app.infra.storage"]
-layers = ["postgres_orm", "base | models"]
+layers = ["postgres_orm | registry", "base | models"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -342,6 +351,7 @@ forbidden_modules = [
     "babel",
     "backrefs",
     "certifi",
+    "cffi",
     "cfgv",
     "charset_normalizer",
     "click",
@@ -388,6 +398,7 @@ forbidden_modules = [
     "platformdirs",
     "pluggy",
     "prompt_toolkit",
+    "pycparser",
     "pydantic_core",
     "pygments",
     "pymdownx",
