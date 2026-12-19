@@ -11,7 +11,6 @@ from app.services.groups import (
     delete_group,
     get_group,
     list_groups,
-    list_served_proxies,
     next_free_port,
     update_group,
 )
@@ -89,15 +88,12 @@ async def test_kept_password_is_dropped_with_the_username(uow: FakeUnitOfWork) -
     assert updated.endpoint.password is None
 
 
-async def test_disabled_proxy_is_not_served_but_failed_is(uow: FakeUnitOfWork) -> None:
-    group = await create_group("main", "Main", 8080, uow)
-    failed = make_proxy("a.test", groups=(group,), check=CheckResult(status="failed"))
-    disabled = make_proxy("b.test", groups=(group,))
-    await save(lambda: uow, failed, disabled)
+async def test_proxy_is_disabled_and_enabled(uow: FakeUnitOfWork) -> None:
+    proxy = make_proxy()
+    await save(lambda: uow, proxy)
 
-    await set_proxy_enabled(disabled.id, uow, enabled=False)
-
-    assert await list_served_proxies("main", uow) == [failed]
+    assert not (await set_proxy_enabled(proxy.id, uow, enabled=False)).enabled
+    assert (await set_proxy_enabled(proxy.id, uow, enabled=True)) == proxy
 
 
 async def test_group_lifecycle(uow: FakeUnitOfWork) -> None:
@@ -140,5 +136,3 @@ async def test_missing_items_raise_not_found(uow: FakeUnitOfWork) -> None:
         await update_group(missing, "Name", None, [], uow)
     with pytest.raises(GroupNotFoundError):
         await delete_group(missing, uow)
-    with pytest.raises(GroupNotFoundError, match="absent"):
-        await list_served_proxies("absent", uow)

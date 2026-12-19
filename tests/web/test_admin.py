@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.services.models import CheckResult, Details, Proxy
+from app.services.models import CheckResult, Details, Endpoint, Proxy
 from app.web.rendering import paid_state
 from tests.contracts.unit_of_work import make_group, make_proxy, save
 from tests.fakes import FakeChecker, FakeUnitOfWork
@@ -155,7 +155,7 @@ def test_create_proxy(admin: TestClient, registry: FakeUnitOfWork) -> None:
 
     assert response.headers["Location"] == "/admin/proxies"
     proxy = stored(registry)
-    assert proxy.endpoint.url == "socks5://user:%20spaced%20@proxy.test:1080"
+    assert proxy.endpoint == Endpoint("socks5", "proxy.test", 1080, "user", " spaced ")
     assert proxy.details.country == "DE"
     assert proxy.groups == (group,)
     assert proxy.enabled

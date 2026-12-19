@@ -3,7 +3,6 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Final, Literal, final
-from urllib.parse import quote
 from uuid import UUID
 
 from app.services.errors import InvalidInputError
@@ -94,16 +93,6 @@ class Endpoint:
         """Return host and port, with IPv6 addresses in brackets."""
         host = f"[{self.host}]" if ":" in self.host else self.host
         return f"{host}:{self.port}"
-
-    @property
-    def url(self) -> str:
-        """Return a URL with percent-encoded credentials."""
-        if self.username is None:
-            return f"{self.scheme}://{self.address}"
-        credentials = quote(self.username, safe="")
-        if self.password is not None:
-            credentials += f":{quote(self.password, safe='')}"
-        return f"{self.scheme}://{credentials}@{self.address}"
 
 
 @final

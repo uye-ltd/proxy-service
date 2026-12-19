@@ -335,12 +335,6 @@ class PostgresGroupRepository:
             row = await self._session.get(GroupRow, group_id)
         return to_group(row) if row is not None else None
 
-    async def get_by_slug(self, slug: str) -> Group | None:
-        """Read a group by slug."""
-        async with observe_database_operation(BACKEND, "groups.get"):
-            row = await self._session.scalar(select(GroupRow).where(GroupRow.slug == slug))
-        return to_group(row) if row is not None else None
-
     async def get_many(self, group_ids: Collection[UUID]) -> tuple[Group, ...]:
         """Read several groups by ID."""
         statement = select(GroupRow).where(GroupRow.id.in_(group_ids)).order_by(GroupRow.name)

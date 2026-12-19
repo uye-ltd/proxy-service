@@ -7,19 +7,9 @@ from app.services.models import Details, Endpoint, Group
 from tests.contracts.unit_of_work import make_group
 
 
-@pytest.mark.parametrize(
-    ("endpoint", "url"),
-    [
-        (Endpoint("http", "a.test", 80), "http://a.test:80"),
-        (Endpoint("socks5", "::1", 1080, "u"), "socks5://u@[::1]:1080"),
-        (
-            Endpoint("https", "1.2.3.4", 443, "u:1", "p@/ %"),
-            "https://u%3A1:p%40%2F%20%25@1.2.3.4:443",
-        ),
-    ],
-)
-def test_url_encodes_credentials(endpoint: Endpoint, url: str) -> None:
-    assert endpoint.url == url
+def test_address_puts_ipv6_in_brackets() -> None:
+    assert Endpoint("http", "a.test", 80).address == "a.test:80"
+    assert Endpoint("socks5", "::1", 1080).address == "[::1]:1080"
 
 
 @pytest.mark.parametrize(

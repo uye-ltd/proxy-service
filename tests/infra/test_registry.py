@@ -145,7 +145,6 @@ async def test_group_queries_map_rows() -> None:
     repository = PostgresGroupRepository(session)
 
     assert await repository.get(group.id) == group
-    assert await repository.get_by_slug(group.slug) == group
     assert await repository.get_many({group.id}) == (group,)
 
     session.execute.return_value.all.return_value = [(group_row(group), 3, 2)]

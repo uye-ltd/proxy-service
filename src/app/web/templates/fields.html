@@ -23,7 +23,7 @@
   {% for item in groups %}
   <label class="choice"><input type="checkbox" name="selected" value="{{ item.group.id }}" {% if item.group.id|string in values.selected %}checked{% endif %}> {{ item.group.name }}</label>
   {% else %}
-  <p class="hint">There are no groups yet. <a href="/admin/groups">Add a group</a> to serve proxies to other services.</p>
+  <p class="hint">There are no groups yet. <a href="/admin/groups">Add a group</a>.</p>
   {% endfor %}
 </fieldset>
 {% endmacro %}

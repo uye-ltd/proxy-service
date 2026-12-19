@@ -114,15 +114,12 @@ class FakeGroups:
         self._state.groups[group.id] = group
 
     async def add(self, group: Group) -> None:
-        if await self.get_by_slug(group.slug) is not None:
+        if any(other.slug == group.slug for other in self._state.groups.values()):
             raise DuplicateGroupError
         self._store(group)
 
     async def get(self, group_id: UUID) -> Group | None:
         return self._state.groups.get(group_id)
-
-    async def get_by_slug(self, slug: str) -> Group | None:
-        return next((g for g in self._state.groups.values() if g.slug == slug), None)
 
     async def get_many(self, group_ids: Collection[UUID]) -> tuple[Group, ...]:
         found = [group for group in self._state.groups.values() if group.id in group_ids]

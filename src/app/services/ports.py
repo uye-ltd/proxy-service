@@ -62,10 +62,6 @@ class GroupRepository(Protocol):
         """Find a group by ID."""
         ...
 
-    async def get_by_slug(self, slug: str) -> Group | None:
-        """Find a group by slug."""
-        ...
-
     async def get_many(self, group_ids: Collection[UUID]) -> tuple[Group, ...]:
         """Return the existing groups among the given IDs, ordered by name."""
         ...

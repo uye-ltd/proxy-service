@@ -176,8 +176,6 @@ class UnitOfWorkContract:
                 (empty, 0, 0),
             ]
             assert await unit_of_work.groups.get(group.id) == renamed
-            assert await unit_of_work.groups.get_by_slug("alpha") == renamed
-            assert await unit_of_work.groups.get_by_slug("absent") is None
             assert await unit_of_work.groups.get_many({group.id, uuid4()}) == (renamed,)
 
             await unit_of_work.groups.update(renamed, ())

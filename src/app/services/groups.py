@@ -4,7 +4,7 @@ from typing import final
 from uuid import UUID, uuid4
 
 from app.services.errors import ConflictError, NotFoundError
-from app.services.models import GATEWAY_PORTS, Group, GroupSummary, Proxy, ProxyFilter
+from app.services.models import GATEWAY_PORTS, Group, GroupSummary
 from app.services.ports import UnitOfWork
 
 
@@ -12,9 +12,9 @@ from app.services.ports import UnitOfWork
 class GroupNotFoundError(NotFoundError):
     """Identify a requested group that does not exist."""
 
-    def __init__(self, reference: UUID | str) -> None:
-        self.reference = reference
-        super().__init__(f"Group {reference} was not found")
+    def __init__(self, group_id: UUID) -> None:
+        self.group_id = group_id
+        super().__init__(f"Group {group_id} was not found")
 
 
 @final
@@ -66,15 +66,6 @@ async def get_group(group_id: UUID, unit_of_work: UnitOfWork) -> Group:
     if group is None:
         raise GroupNotFoundError(group_id)
     return group
-
-
-async def list_served_proxies(slug: str, unit_of_work: UnitOfWork) -> list[Proxy]:
-    """List the enabled proxies of a group, whatever their check status is."""
-    async with unit_of_work:
-        group = await unit_of_work.groups.get_by_slug(slug)
-        if group is None:
-            raise GroupNotFoundError(slug)
-        return await unit_of_work.proxies.find(ProxyFilter(group_id=group.id, enabled=True))
 
 
 async def update_group(
