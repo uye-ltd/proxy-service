@@ -247,19 +247,30 @@ def test_import_reports_lines(admin: TestClient, registry: FakeUnitOfWork) -> No
 def test_group_lifecycle(admin: TestClient, registry: FakeUnitOfWork) -> None:
     proxy = seed(registry)
 
-    created = admin.post("/admin/groups", data={"name": "Main", "slug": "main"})
+    assert 'value="8080"' in admin.get("/admin/groups").text
+    created = admin.post("/admin/groups", data={"name": "Main", "slug": "main", "port": "8080"})
     url = created.headers["Location"]
-    assert "http://localhost/api/v1/groups/main/proxies" in admin.get(url).text
+    assert "http://proxy-service:8080" in admin.get(url).text
+    assert "http://proxy-service:8080" in admin.get("/admin/groups").text
+    assert 'value="8081"' in admin.get("/admin/groups").text
 
     saved = admin.post(url, data={"name": "Renamed", "selected": str(proxy.id)})
     assert saved.headers["Location"] == "/admin/groups"
     assert [group.name for group in stored(registry).groups] == ["Renamed"]
     assert "1 of 1" in admin.get("/admin/groups").text
     assert "checked" in admin.get(url).text
+    assert "until it has a gateway port" in admin.get(url).text
+    assert "No port" in admin.get("/admin/groups").text
 
     assert admin.post(url, data={"name": ""}).status_code == 422
     for slug, message in [("main", "already exists"), ("Bad slug", "Slug must be")]:
         rejected = admin.post("/admin/groups", data={"name": "Other", "slug": slug})
+        assert rejected.status_code == 422
+        assert message in rejected.text
+
+    admin.post("/admin/groups", data={"name": "Other", "slug": "other", "port": "8085"})
+    for port, message in [("8085", "already uses"), ("80", "between"), ("x", "a number")]:
+        rejected = admin.post(url, data={"name": "Main", "port": port})
         assert rejected.status_code == 422
         assert message in rejected.text
 

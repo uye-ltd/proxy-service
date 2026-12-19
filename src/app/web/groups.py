@@ -5,7 +5,14 @@ from fastapi.responses import RedirectResponse
 
 from app.api.dependencies.registry import Registry
 from app.services.errors import ConflictError, InvalidInputError
-from app.services.groups import create_group, delete_group, get_group, list_groups, update_group
+from app.services.groups import (
+    create_group,
+    delete_group,
+    get_group,
+    list_groups,
+    next_free_port,
+    update_group,
+)
 from app.services.models import Group, ProxyFilter
 from app.services.ports import UnitOfWork
 from app.services.proxies import find_proxies
@@ -18,15 +25,19 @@ router = APIRouter(prefix="/groups", route_class=PageRoute)
 async def group_list(
     request: Request,
     unit_of_work: UnitOfWork,
-    values: FormValues,
+    values: FormValues | None = None,
     error: str | None = None,
 ) -> Response:
     """Render all groups with the form that adds one."""
+    groups = await list_groups(unit_of_work)
+    if values is None:
+        port = next_free_port(summary.group for summary in groups)
+        values = FormValues({"port": str(port)} if port is not None else {})
     return render(
         request,
         "groups.html",
         422 if error else 200,
-        groups=await list_groups(unit_of_work),
+        groups=groups,
         values=values,
         error=error,
     )
@@ -39,7 +50,7 @@ async def group_form(
     values: FormValues,
     error: str | None = None,
 ) -> Response:
-    """Render the name and members of a group."""
+    """Render the name, port and members of a group."""
     return render(
         request,
         "group_form.html",
@@ -54,14 +65,14 @@ async def group_form(
 @router.get("")
 async def index(request: Request, unit_of_work: Registry) -> Response:
     """Show all groups."""
-    return await group_list(request, unit_of_work, FormValues())
+    return await group_list(request, unit_of_work)
 
 
 @router.post("")
 async def create(request: Request, unit_of_work: Registry, form: SubmittedForm) -> Response:
     """Add a group and open it, or show the list again with an error."""
     try:
-        group = await create_group(form.text("slug"), form.text("name"), unit_of_work)
+        group = await create_group(form.text("slug"), form.text("name"), form.port(), unit_of_work)
     except (InvalidInputError, ConflictError) as exc:
         return await group_list(request, unit_of_work, form, str(exc))
     return RedirectResponse(f"/admin/groups/{group.id}", status_code=303)
@@ -69,10 +80,11 @@ async def create(request: Request, unit_of_work: Registry, form: SubmittedForm) 
 
 @router.get("/{group_id}")
 async def edit(request: Request, group_id: UUID, unit_of_work: Registry) -> Response:
-    """Show the name and members of a group."""
+    """Show the name, port and members of a group."""
     group = await get_group(group_id, unit_of_work)
     members = await find_proxies(ProxyFilter(group_id=group_id), unit_of_work)
-    values = FormValues({"name": group.name}, frozenset(str(proxy.id) for proxy in members))
+    texts = {"name": group.name, "port": str(group.port or "")}
+    values = FormValues(texts, frozenset(str(proxy.id) for proxy in members))
     return await group_form(request, unit_of_work, group, values)
 
 
@@ -83,10 +95,10 @@ async def update(
     unit_of_work: Registry,
     form: SubmittedForm,
 ) -> Response:
-    """Save the name and members of a group."""
+    """Save the name, port and members of a group."""
     try:
-        await update_group(group_id, form.text("name"), form.ids(), unit_of_work)
-    except InvalidInputError as exc:
+        await update_group(group_id, form.text("name"), form.port(), form.ids(), unit_of_work)
+    except (InvalidInputError, ConflictError) as exc:
         group = await get_group(group_id, unit_of_work)
         return await group_form(request, unit_of_work, group, form, str(exc))
     return RedirectResponse("/admin/groups", status_code=303)

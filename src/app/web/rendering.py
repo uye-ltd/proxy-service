@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from fastapi.templating import Jinja2Templates
 
+from app.api.dependencies.container import get_container
 from app.api.errors import status_for_error
 from app.services.errors import ServiceError
 from app.services.models import CheckError
@@ -54,10 +55,11 @@ templates.env.globals.update(
 
 def render(request: Request, template: str, status: int = 200, **context: object) -> Response:
     """Render a template with the headers that protect admin pages."""
+    gateway_host = get_container(request).settings.gateway.public_host
     return templates.TemplateResponse(
         request,
         template,
-        context,
+        {"gateway_host": gateway_host, **context},
         status_code=status,
         headers=dict(PAGE_HEADERS),
     )

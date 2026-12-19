@@ -55,7 +55,7 @@ class GroupRepository(Protocol):
     """Store and retrieve groups within a unit of work."""
 
     async def add(self, group: Group) -> None:
-        """Stage a new group, or raise `DuplicateGroupError`."""
+        """Stage a new group, or raise `DuplicateGroupError` or `DuplicatePortError`."""
         ...
 
     async def get(self, group_id: UUID) -> Group | None:
@@ -75,7 +75,10 @@ class GroupRepository(Protocol):
         ...
 
     async def update(self, group: Group, member_ids: Collection[UUID]) -> None:
-        """Replace the group name and members; unknown proxy IDs are ignored."""
+        """Replace the name, port and members, or raise `DuplicatePortError`.
+
+        Unknown proxy IDs are ignored.
+        """
         ...
 
     async def delete(self, group_id: UUID) -> bool:

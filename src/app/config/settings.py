@@ -34,6 +34,15 @@ class CheckSettings(BaseModel):
     concurrency: int = Field(default=20, ge=1, description="Proxies checked at the same time")
 
 
+class GatewaySettings(BaseModel):
+    """Forward proxy that gives every proxy group its own port."""
+
+    public_host: str = Field(
+        default="proxy-service",
+        description="Host name of the gateway in the addresses shown to consumers",
+    )
+
+
 class Settings(BaseSettings):
     """Load application and optional storage settings from the environment."""
 
@@ -99,6 +108,7 @@ class Settings(BaseSettings):
         description="Key for stored proxy passwords, 64 hex characters; required with a database",
     )
     check: CheckSettings = Field(default_factory=CheckSettings)
+    gateway: GatewaySettings = Field(default_factory=GatewaySettings)
     postgres_orm: PostgresOrmSettings | None = None
 
     @field_validator("encryption_key")

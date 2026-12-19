@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.services.groups import DuplicateGroupError
+from app.services.groups import DuplicateGroupError, DuplicatePortError
 from app.services.models import (
     CheckResult,
     Details,
@@ -23,9 +23,9 @@ def make_proxy(host: str = "proxy.test", **changes: object) -> Proxy:
     return replace(proxy, **changes)  # type: ignore[arg-type]  # Tests pass valid fields.
 
 
-def make_group(slug: str = "main") -> Group:
+def make_group(slug: str = "main", port: int | None = None) -> Group:
     """Build a group named after its slug."""
-    return Group(id=uuid4(), slug=slug, name=slug.title())
+    return Group(id=uuid4(), slug=slug, name=slug.title(), port=port)
 
 
 async def save(factory: UnitOfWorkFactory, *items: Proxy | Group) -> None:
@@ -87,6 +87,17 @@ class UnitOfWorkContract:
 
         with pytest.raises(DuplicateGroupError):
             await save(unit_of_work_factory, make_group())
+
+    async def test_same_port_is_rejected(self, unit_of_work_factory: UnitOfWorkFactory) -> None:
+        other = make_group("other", 8081)
+        await save(unit_of_work_factory, make_group("main", 8080), other, make_group("none"))
+        await save(unit_of_work_factory, make_group("without-port"))
+
+        with pytest.raises(DuplicatePortError):
+            await save(unit_of_work_factory, make_group("third", 8080))
+        with pytest.raises(DuplicatePortError):
+            async with unit_of_work_factory() as unit_of_work:
+                await unit_of_work.groups.update(replace(other, port=8080), ())
 
     async def test_update_replaces_fields_and_groups(
         self, unit_of_work_factory: UnitOfWorkFactory
@@ -152,7 +163,7 @@ class UnitOfWorkContract:
         group, empty = make_group("alpha"), make_group("beta")
         first, second = make_proxy("a.test"), make_proxy("b.test", enabled=False)
         await save(unit_of_work_factory, group, empty, first, second)
-        renamed = replace(group, name="Aaa")
+        renamed = replace(group, name="Aaa", port=8081)
 
         async with unit_of_work_factory() as unit_of_work:
             await unit_of_work.groups.update(renamed, {first.id, second.id, uuid4()})

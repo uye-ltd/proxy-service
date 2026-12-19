@@ -24,6 +24,9 @@ MAX_NAME: Final[int] = 100
 MAX_COMMENT: Final[int] = 500
 MAX_SLUG: Final[int] = 63
 
+# Ports that the gateway may open for groups; the range excludes the application port 8000.
+GATEWAY_PORTS: Final[range] = range(8080, 8200)
+
 HOSTNAME: Final[re.Pattern[str]] = re.compile(
     r"(?!-)[a-z0-9_-]{1,63}(?<!-)(\.(?!-)[a-z0-9_-]{1,63}(?<!-))*"
 )
@@ -137,11 +140,12 @@ class CheckResult:
 @final
 @dataclass(frozen=True, slots=True)
 class Group:
-    """Name a set of proxies that consumers request by slug."""
+    """Name a set of proxies that consumers use through one gateway port."""
 
     id: UUID
     slug: str
     name: str
+    port: int | None = None
 
     def __post_init__(self) -> None:
         if len(self.slug) > MAX_SLUG or SLUG.fullmatch(self.slug) is None:
@@ -151,6 +155,10 @@ class Group:
         if not self.name:
             raise InvalidInputError("Name is required")
         require_length("Name", self.name, MAX_NAME)
+        if self.port is not None and self.port not in GATEWAY_PORTS:
+            raise InvalidInputError(
+                f"Gateway port must be between {GATEWAY_PORTS[0]} and {GATEWAY_PORTS[-1]}"
+            )
 
 
 @final

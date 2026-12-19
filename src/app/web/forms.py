@@ -31,6 +31,15 @@ class FormValues:
         """Return a trimmed value, or nothing when it is blank."""
         return self.text(name) or None
 
+    def port(self) -> int | None:
+        """Return the gateway port, or nothing when it is blank."""
+        value = self.optional("port")
+        if value is None:
+            return None
+        if not value.isdecimal():
+            raise InvalidInputError("Gateway port must be a number")
+        return int(value)
+
     def ids(self) -> frozenset[UUID]:
         """Return the selected item IDs."""
         try:

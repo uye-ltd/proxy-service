@@ -12,9 +12,10 @@ from app.services.groups import (
     get_group,
     list_groups,
     list_served_proxies,
+    next_free_port,
     update_group,
 )
-from app.services.models import CheckResult, Endpoint, ProxyFilter
+from app.services.models import GATEWAY_PORTS, CheckResult, Endpoint, ProxyFilter
 from app.services.ports import UnitOfWorkFactory
 from app.services.proxies import (
     ProxyDraft,
@@ -26,7 +27,7 @@ from app.services.proxies import (
     set_proxy_enabled,
     update_proxy,
 )
-from tests.contracts.unit_of_work import UnitOfWorkContract, make_proxy, save
+from tests.contracts.unit_of_work import UnitOfWorkContract, make_group, make_proxy, save
 from tests.fakes import FakeState, FakeUnitOfWork
 
 
@@ -43,7 +44,7 @@ def uow() -> FakeUnitOfWork:
 
 
 async def test_create_and_read_proxy(uow: FakeUnitOfWork) -> None:
-    group = await create_group("main", "Main", uow)
+    group = await create_group("main", "Main", 8080, uow)
     draft = ProxyDraft(Endpoint("http", "a.test", 80), group_ids=frozenset({group.id}))
 
     proxy = await create_proxy(draft, uow)
@@ -89,7 +90,7 @@ async def test_kept_password_is_dropped_with_the_username(uow: FakeUnitOfWork) -
 
 
 async def test_disabled_proxy_is_not_served_but_failed_is(uow: FakeUnitOfWork) -> None:
-    group = await create_group("main", "Main", uow)
+    group = await create_group("main", "Main", 8080, uow)
     failed = make_proxy("a.test", groups=(group,), check=CheckResult(status="failed"))
     disabled = make_proxy("b.test", groups=(group,))
     await save(lambda: uow, failed, disabled)
@@ -102,9 +103,9 @@ async def test_disabled_proxy_is_not_served_but_failed_is(uow: FakeUnitOfWork) -
 async def test_group_lifecycle(uow: FakeUnitOfWork) -> None:
     proxy = make_proxy()
     await save(lambda: uow, proxy)
-    group = await create_group("main", "Main", uow)
+    group = await create_group("main", "Main", 8080, uow)
 
-    updated = await update_group(group.id, "Renamed", [proxy.id], uow)
+    updated = await update_group(group.id, "Renamed", 8081, [proxy.id], uow)
 
     assert await get_group(group.id, uow) == updated
     assert [(s.group.name, s.total) for s in await list_groups(uow)] == [("Renamed", 1)]
@@ -112,6 +113,14 @@ async def test_group_lifecycle(uow: FakeUnitOfWork) -> None:
     assert await get_proxy(proxy.id, uow) == proxy
     await delete_proxy(proxy.id, uow)
     assert await find_proxies(ProxyFilter(), uow) == []
+
+
+def test_next_free_port_fills_gaps_and_ends() -> None:
+    groups = [make_group(f"g{port}", port) for port in GATEWAY_PORTS]
+
+    assert next_free_port([]) == 8080
+    assert next_free_port([groups[0], groups[2], make_group()]) == 8081
+    assert next_free_port(groups) is None
 
 
 async def test_missing_items_raise_not_found(uow: FakeUnitOfWork) -> None:
@@ -128,7 +137,7 @@ async def test_missing_items_raise_not_found(uow: FakeUnitOfWork) -> None:
     with pytest.raises(GroupNotFoundError):
         await get_group(missing, uow)
     with pytest.raises(GroupNotFoundError):
-        await update_group(missing, "Name", [], uow)
+        await update_group(missing, "Name", None, [], uow)
     with pytest.raises(GroupNotFoundError):
         await delete_group(missing, uow)
     with pytest.raises(GroupNotFoundError, match="absent"):

@@ -4,10 +4,15 @@
 {% block title %}{{ group.name }}{% endblock %}
 {% block main %}
 <h1>{{ group.name }}</h1>
-<p>Services request this group at <code>{{ request.base_url }}api/v1/groups/{{ group.slug }}/proxies</code></p>
+{% if group.port %}
+<p>Services use this group as a proxy at <code>http://{{ gateway_host }}:{{ group.port }}</code></p>
+{% else %}
+<p>Services cannot use this group until it has a gateway port.</p>
+{% endif %}
 {{ fields.error_message(error) }}
 <form class="sheet" method="post" action="/admin/groups/{{ group.id }}">
   {{ fields.field(values, "name", "Name", required=True, maxlength=100) }}
+  {{ fields.field(values, "port", "Gateway port", "8080 to 8199. Services that use the current port lose access when you change it.", inputmode="numeric", maxlength=4, size=6) }}
   <fieldset class="members">
     <legend>Proxies</legend>
     {% for proxy in proxies %}

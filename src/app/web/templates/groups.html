@@ -7,21 +7,21 @@
 {% if groups %}
 <div class="scroll">
   <table>
-    <thead><tr><th scope="col">Group</th><th scope="col">Address for services</th><th scope="col">Proxies served</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
+    <thead><tr><th scope="col">Group</th><th scope="col">Address for services</th><th scope="col">Proxies in use</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
     <tbody>
       {% for item in groups %}
       <tr>
         <td><a href="/admin/groups/{{ item.group.id }}">{{ item.group.name }}</a></td>
-        <td><code>/api/v1/groups/{{ item.group.slug }}/proxies</code></td>
+        <td>{% if item.group.port %}<code>http://{{ gateway_host }}:{{ item.group.port }}</code>{% else %}No port{% endif %}</td>
         <td>{{ item.enabled }} of {{ item.total }}</td>
-        <td class="actions"><button type="button" class="danger" hx-delete="/admin/groups/{{ item.group.id }}" hx-target="closest tr" hx-swap="outerHTML" hx-confirm="Delete the group {{ item.group.name }}? Its proxies stay, but services that request it will get an error.">Delete</button></td>
+        <td class="actions"><button type="button" class="danger" hx-delete="/admin/groups/{{ item.group.id }}" hx-target="closest tr" hx-swap="outerHTML" hx-confirm="Delete the group {{ item.group.name }}? Its proxies stay, but services that use its port lose access.">Delete</button></td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
 {% else %}
-<p class="empty">No groups yet. Services request proxies by group, so add one to start serving them.</p>
+<p class="empty">No groups yet. Each group has its own gateway port, so add one to start serving proxies.</p>
 {% endif %}
 
 <h2>Add group</h2>
@@ -29,7 +29,8 @@
 <form class="sheet" method="post" action="/admin/groups">
   <div class="columns">
     {{ fields.field(values, "name", "Name", required=True, maxlength=100) }}
-    {{ fields.field(values, "slug", "Slug", "Part of the address. It cannot be changed later.", required=True, maxlength=63, pattern="[a-z0-9]+(-[a-z0-9]+)*", title="Lower-case letters, digits and single hyphens") }}
+    {{ fields.field(values, "slug", "Slug", "Identifies the group in the API, logs and metrics. It cannot be changed later.", required=True, maxlength=63, pattern="[a-z0-9]+(-[a-z0-9]+)*", title="Lower-case letters, digits and single hyphens") }}
+    {{ fields.field(values, "port", "Gateway port", "8080 to 8199. Leave it empty to add the group without access.", inputmode="numeric", maxlength=4, size=6) }}
   </div>
   <div class="submit"><button class="primary">Add group</button></div>
 </form>

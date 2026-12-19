@@ -29,7 +29,7 @@ from app.core.metrics import observe_database_operation
 from app.infra.crypto import PasswordCipher
 from app.infra.storage.models import Base
 from app.services.errors import UnavailableError
-from app.services.groups import DuplicateGroupError
+from app.services.groups import DuplicateGroupError, DuplicatePortError
 from app.services.models import (
     CheckError,
     CheckResult,
@@ -68,6 +68,7 @@ class GroupRow(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     slug: Mapped[str] = mapped_column(String(63), unique=True)
     name: Mapped[str] = mapped_column(String(100))
+    port: Mapped[int | None] = mapped_column(Integer, unique=True)
 
 
 class ProxyRow(Base):
@@ -110,7 +111,14 @@ class ProxyRow(Base):
 
 def to_group(row: GroupRow) -> Group:
     """Map a row to a service group."""
-    return Group(id=row.id, slug=row.slug, name=row.name)
+    return Group(id=row.id, slug=row.slug, name=row.name, port=row.port)
+
+
+def group_conflict(exc: IntegrityError) -> DuplicateGroupError | DuplicatePortError:
+    """Name the unique value that another group already has."""
+    if "proxy_groups_port_key" in str(exc.orig):
+        return DuplicatePortError()
+    return DuplicateGroupError()
 
 
 def check_values(result: CheckResult) -> dict[str, object]:
@@ -313,11 +321,13 @@ class PostgresGroupRepository:
     async def add(self, group: Group) -> None:
         """Flush a new group into the active transaction."""
         async with observe_database_operation(BACKEND, "groups.insert"):
-            self._session.add(GroupRow(id=group.id, slug=group.slug, name=group.name))
+            self._session.add(
+                GroupRow(id=group.id, slug=group.slug, name=group.name, port=group.port)
+            )
             try:
                 await self._session.flush()
             except IntegrityError as exc:
-                raise DuplicateGroupError from exc
+                raise group_conflict(exc) from exc
 
     async def get(self, group_id: UUID) -> Group | None:
         """Read a group by ID."""
@@ -359,11 +369,14 @@ class PostgresGroupRepository:
         ]
 
     async def update(self, group: Group, member_ids: Collection[UUID]) -> None:
-        """Rename a group and replace its memberships."""
+        """Change the name and port of a group and replace its memberships."""
+        values = {"name": group.name, "port": group.port}
+        statement = update(GroupRow).where(GroupRow.id == group.id).values(values)
         async with observe_database_operation(BACKEND, "groups.update"):
-            await self._session.execute(
-                update(GroupRow).where(GroupRow.id == group.id).values(name=group.name)
-            )
+            try:
+                await self._session.execute(statement)
+            except IntegrityError as exc:
+                raise group_conflict(exc) from exc
             await self._session.execute(delete(MEMBERS).where(MEMBERS.c.group_id == group.id))
             existing = await self._session.scalars(
                 select(ProxyRow.id).where(ProxyRow.id.in_(member_ids))

@@ -18,7 +18,7 @@ from app.infra.storage.registry import (
     ProxyRow,
 )
 from app.services.errors import UnavailableError
-from app.services.groups import DuplicateGroupError
+from app.services.groups import DuplicateGroupError, DuplicatePortError
 from app.services.models import CheckResult, Group, Proxy, ProxyFilter
 from app.services.proxies import DuplicateProxyError
 from tests.contracts.unit_of_work import make_group, make_proxy
@@ -42,7 +42,7 @@ def make_session(*rows: object) -> MagicMock:
 
 
 def group_row(group: Group) -> GroupRow:
-    return GroupRow(id=group.id, slug=group.slug, name=group.name)
+    return GroupRow(id=group.id, slug=group.slug, name=group.name, port=group.port)
 
 
 async def proxy_row(proxy: Proxy) -> ProxyRow:
@@ -165,6 +165,10 @@ async def test_group_writes() -> None:
 
     await repository.update(group, ())
     assert session.execute.await_count == 2
+
+    session.execute.side_effect = integrity_error("proxy_groups_port_key")
+    with pytest.raises(DuplicatePortError):
+        await repository.update(group, ())
 
     proxy_id = uuid4()
     with_member = make_session(proxy_id)

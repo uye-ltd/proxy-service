@@ -71,3 +71,9 @@ def test_group_needs_a_name() -> None:
     group = make_group()
     with pytest.raises(InvalidInputError, match="Name"):
         Group(id=group.id, slug="a", name="")
+
+
+@pytest.mark.parametrize("port", [8079, 8200])
+def test_gateway_port_is_limited(port: int) -> None:
+    with pytest.raises(InvalidInputError, match="between 8080 and 8199"):
+        make_group(port=port)

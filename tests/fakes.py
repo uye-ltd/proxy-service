@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID
 
 from app.infra.storage.base import StorageHandle
-from app.services.groups import DuplicateGroupError
+from app.services.groups import DuplicateGroupError, DuplicatePortError
 from app.services.models import (
     CheckResult,
     Endpoint,
@@ -107,10 +107,16 @@ class FakeGroups:
     def __init__(self, state: FakeState) -> None:
         self._state = state
 
+    def _store(self, group: Group) -> None:
+        for other in self._state.groups.values():
+            if other.id != group.id and group.port is not None and other.port == group.port:
+                raise DuplicatePortError
+        self._state.groups[group.id] = group
+
     async def add(self, group: Group) -> None:
         if await self.get_by_slug(group.slug) is not None:
             raise DuplicateGroupError
-        self._state.groups[group.id] = group
+        self._store(group)
 
     async def get(self, group_id: UUID) -> Group | None:
         return self._state.groups.get(group_id)
@@ -138,7 +144,7 @@ class FakeGroups:
             self._state.proxies[proxy.id] = replace(proxy, groups=ordered)
 
     async def update(self, group: Group, member_ids: Collection[UUID]) -> None:
-        self._state.groups[group.id] = group
+        self._store(group)
         self._replace_membership(group, member_ids)
 
     async def delete(self, group_id: UUID) -> bool:
