@@ -8,6 +8,7 @@ The admin interface: server-rendered Jinja2 pages with HTMX, served under `/admi
 - `forms.py`: `FormValues` reads and validates forms. Do not declare `Form()` parameters: FastAPI validation errors echo submitted values, including passwords.
 - Never put a proxy password into a template context value that is rendered. `tests/web/test_admin.py` checks every page.
 - Pages work under a CSP without inline scripts and styles: keep JavaScript in `static/admin.js`, CSS in `static/admin.css`, and do not use `hx-on` or `style` attributes.
+- The URL field of the proxy form is filled and read only by `static/admin.js`. It has no `name`, so the password is submitted once and never rendered back. Its parser follows `parse_line` in `src/app/services/proxy_import.py`; change them together.
 - Creating and editing use plain form posts with a redirect. HTMX handles filtering and the row actions, which return `proxy_row.html`.
 - `static/htmx-<version>.min.js` is vendored from the `htmx.org` npm package. To update it, replace the file and its name in `templates/base.html`.
 

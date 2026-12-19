@@ -198,6 +198,19 @@ def test_password_is_kept_replaced_or_removed(
     assert not stored(registry).enabled
 
 
+def test_url_field_is_not_submitted(admin: TestClient, registry: FakeUnitOfWork) -> None:
+    proxy = seed(registry)
+    new = admin.get("/admin/proxies/new").text
+    edit = admin.get(f"/admin/proxies/{proxy.id}").text
+
+    for page in (new, edit):
+        [field] = re.findall(r'<input id="url"[^>]*>', page)
+        assert "name=" not in field
+        assert "value=" not in field
+    assert "The saved password is not shown." not in new
+    assert "The saved password is not shown." in edit
+
+
 def test_duplicate_update_is_explained(admin: TestClient, registry: FakeUnitOfWork) -> None:
     first, second = make_proxy("a.test"), make_proxy("b.test")
     asyncio.run(save(lambda: registry, first, second))

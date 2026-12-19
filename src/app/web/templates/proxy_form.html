@@ -6,6 +6,12 @@
 <h1>{{ "Edit proxy" if proxy_id else "Add proxy" }}</h1>
 {{ fields.error_message(error) }}
 <form class="sheet" method="post" action="/admin/proxies{% if proxy_id %}/{{ proxy_id }}{% endif %}">
+  <div class="field" id="url-field" hidden>
+    <label for="url">URL</label>
+    {# No name: the form submits the separate fields, not a second copy of the password. #}
+    <input id="url" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="url-hint" placeholder="socks5://user:password@proxy.example:1080">
+    <p class="hint" id="url-hint">Fills in the fields below and follows their changes. Also accepts host:port and host:port:user:password.{% if has_password %} The saved password is not shown.{% endif %}</p>
+  </div>
   <div class="columns">
     {{ fields.scheme(values, "Protocol") }}
     {{ fields.field(values, "host", "Host", required=True) }}

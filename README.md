@@ -4,7 +4,7 @@ Internal forward proxy: services connect to one stable address, and proxy-servic
 
 - One gateway port per proxy group, for example one per country, for HTTP and SOCKS5 clients
 - Rotation between the proxies of a group, or one proxy while it works, and failover when a proxy does not work
-- Admin interface at `/admin`: proxies, groups, import of pasted lists, a check button
+- Admin interface at `/admin`: proxies, groups, entry of a proxy as one URL or as separate fields, import of pasted lists, a check button
 - Background checks record status, latency, and exit address of every enabled proxy
 - Proxy passwords are encrypted in PostgreSQL
 
