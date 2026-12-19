@@ -1,0 +1,48 @@
+{% set section = "proxies" %}
+{% extends "base.html" %}
+{% block title %}Proxies{% endblock %}
+{% block main %}
+<div class="heading">
+  <h1>Proxies</h1>
+  <a class="button" href="/admin/proxies/import">Import list</a>
+  <a class="button primary" href="/admin/proxies/new">Add proxy</a>
+</div>
+
+<form class="filters" action="/admin/proxies" hx-get="/admin/proxies" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true" hx-trigger="submit, change, input changed delay:300ms from:#search">
+  <div class="field grow">
+    <label for="search">Search</label>
+    <input id="search" name="search" type="search" value="{{ criteria.search or '' }}" placeholder="Address, name, provider or country">
+  </div>
+  <div class="field">
+    <label for="group">Group</label>
+    <select id="group" name="group">
+      <option value="">All groups</option>
+      {% for item in groups %}<option value="{{ item.group.id }}" {% if item.group.id == criteria.group_id %}selected{% endif %}>{{ item.group.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="status">Last check</label>
+    <select id="status" name="status">
+      <option value="">Any result</option>
+      {% for value, text in [("ok", "Working"), ("failed", "Failed"), ("unknown", "Not checked")] %}<option value="{{ value }}" {% if value == criteria.status %}selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select>
+  </div>
+  <noscript><button>Filter</button></noscript>
+</form>
+
+<div id="results">
+  {% if proxies %}
+  <p class="count">{{ proxies|length }} {{ "proxy" if proxies|length == 1 else "proxies" }}</p>
+  <div class="scroll">
+    <table>
+      <thead><tr><th scope="col">Route to exit address</th><th scope="col">Details</th><th scope="col">Groups</th><th scope="col">Paid until</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
+      <tbody>{% for proxy in proxies %}{% include "proxy_row.html" %}{% endfor %}</tbody>
+    </table>
+  </div>
+  {% elif filtered %}
+  <p class="empty">No proxies match these filters. <a href="/admin/proxies">Show all proxies</a></p>
+  {% else %}
+  <p class="empty">No proxies yet. Add one, or import a list from your provider.</p>
+  {% endif %}
+</div>
+{% endblock %}

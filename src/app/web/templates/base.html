@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "historyCacheSize": 0}'>
+  <title>{% block title %}{% endblock %} – Proxy service</title>
+  <link rel="icon" href="/admin/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/admin/static/admin.css?v={{ version }}">
+  <script src="/admin/static/htmx-2.0.11.min.js" defer></script>
+  <script src="/admin/static/admin.js?v={{ version }}" defer></script>
+</head>
+<body>
+  <header class="site">
+    <span class="brand">Proxy service</span>
+    <nav aria-label="Sections">
+      <a href="/admin/proxies" {% if section == "proxies" %}aria-current="page"{% endif %}>Proxies</a>
+      <a href="/admin/groups" {% if section == "groups" %}aria-current="page"{% endif %}>Groups</a>
+    </nav>
+  </header>
+  <main>{% block main %}{% endblock %}</main>
+  <div id="notice" role="alert" hidden></div>
+</body>
+</html>

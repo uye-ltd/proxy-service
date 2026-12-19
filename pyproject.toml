@@ -31,6 +31,8 @@ dependencies = [
     "opentelemetry-instrumentation-fastapi>=0.66b2",
     "cryptography>=46.0.0",
     "httpx2[socks]>=2.13.1",
+    "jinja2>=3.1.6",
+    "python-multipart>=0.0.20",
 ]
 
 [project.urls]
@@ -265,6 +267,8 @@ forbidden_modules = [
     "psycopg",
     "cryptography",
     "httpx2",
+    "jinja2",
+    "app.web",
     "app.api",
     "app.infra",
     "app.core",
@@ -275,7 +279,7 @@ forbidden_modules = [
 name = "Infrastructure does not depend on HTTP"
 type = "forbidden"
 source_modules = ["app.infra"]
-forbidden_modules = ["fastapi", "starlette", "app.api"]
+forbidden_modules = ["fastapi", "starlette", "app.api", "app.web"]
 
 [[tool.importlinter.contracts]]
 name = "Configuration has no application dependencies"
@@ -293,7 +297,7 @@ forbidden_modules = ["app.api", "app.services", "app.infra"]
 name = "Application layers"
 type = "layers"
 containers = ["app"]
-layers = ["main", "api | worker", "container", "infra", "services | core | config"]
+layers = ["main", "web", "api | worker", "container", "infra", "services | core | config"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -315,6 +319,13 @@ name = "API dependency providers layers"
 type = "layers"
 containers = ["app.api.dependencies"]
 layers = ["config | registry", "storage", "container"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Admin interface modules layers"
+type = "layers"
+containers = ["app.web"]
+layers = ["router", "groups | proxies", "forms | rendering | security"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -377,7 +388,6 @@ forbidden_modules = [
     "identify",
     "idna",
     "iniconfig",
-    "jinja2",
     "jsmin",
     "librt",
     "mako",

@@ -1,0 +1,30 @@
+{% set endpoint, details, check = proxy.endpoint, proxy.details, proxy.check %}
+<tr class="{{ 'off' if not proxy.enabled }}">
+  <td>
+    <div class="route {{ check.status }}">
+      <div class="entry">
+        <a href="/admin/proxies/{{ proxy.id }}">{{ endpoint.address }}</a>
+        <span class="sub">{{ endpoint.scheme|upper }}{% if endpoint.username %}, {{ endpoint.username }}{% endif %}</span>
+      </div>
+      <div class="line"><span>{% if check.status == "ok" %}{{ check.latency_ms }} ms{% endif %}</span></div>
+      <div class="exit">
+        {% if check.status == "ok" %}{{ check.external_ip }}
+        {% elif check.status == "failed" %}{{ error_labels.get(check.error, "Failed") }}
+        {% else %}Not checked{% endif %}
+        {% if check.checked_at %}<time class="sub" datetime="{{ check.checked_at.isoformat() }}">{{ check.checked_at.strftime("%Y-%m-%d %H:%M") }} UTC</time>{% endif %}
+      </div>
+    </div>
+  </td>
+  <td>
+    {% if details.name %}<div>{{ details.name }}</div>{% endif %}
+    {% if details.provider or details.country %}<div class="sub">{{ [details.provider, details.country]|select|join(", ") }}</div>{% endif %}
+    {% if details.comment %}<div class="sub comment">{{ details.comment }}</div>{% endif %}
+  </td>
+  <td>{{ proxy.groups|map(attribute="name")|join(", ") }}</td>
+  <td>{% if details.paid_until %}{% set state = paid_state(details.paid_until) %}<span class="paid {{ state }}">{{ details.paid_until.isoformat() }}{% if state == "expired" %}<span class="sub">Expired</span>{% elif state == "soon" %}<span class="sub">Ends soon</span>{% endif %}</span>{% endif %}</td>
+  <td class="actions" hx-target="closest tr" hx-swap="outerHTML">
+    <button type="button" hx-post="/admin/proxies/{{ proxy.id }}/check" hx-disabled-elt="this"><span class="idle">Check</span><span class="busy">Checking…</span></button>
+    <button type="button" hx-post="/admin/proxies/{{ proxy.id }}/enabled" hx-vals='{"enabled": "{{ "false" if proxy.enabled else "true" }}"}' hx-disabled-elt="this">{{ "Turn off" if proxy.enabled else "Turn on" }}</button>
+    <button type="button" class="danger" hx-delete="/admin/proxies/{{ proxy.id }}" hx-confirm="Delete {{ endpoint.address }}?" hx-disabled-elt="this">Delete</button>
+  </td>
+</tr>

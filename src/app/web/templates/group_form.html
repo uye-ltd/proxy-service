@@ -1,0 +1,21 @@
+{% set section = "groups" %}
+{% extends "base.html" %}
+{% import "fields.html" as fields %}
+{% block title %}{{ group.name }}{% endblock %}
+{% block main %}
+<h1>{{ group.name }}</h1>
+<p>Services request this group at <code>{{ request.base_url }}api/v1/groups/{{ group.slug }}/proxies</code></p>
+{{ fields.error_message(error) }}
+<form class="sheet" method="post" action="/admin/groups/{{ group.id }}">
+  {{ fields.field(values, "name", "Name", required=True, maxlength=100) }}
+  <fieldset class="members">
+    <legend>Proxies</legend>
+    {% for proxy in proxies %}
+    <label class="choice"><input type="checkbox" name="selected" value="{{ proxy.id }}" {% if proxy.id|string in values.selected %}checked{% endif %}> {{ proxy.endpoint.address }} <span class="sub">{{ [proxy.endpoint.scheme|upper, proxy.endpoint.username, proxy.details.name, proxy.details.country]|select|join(", ") }}{% if not proxy.enabled %}, turned off{% endif %}</span></label>
+    {% else %}
+    <p class="hint">There are no proxies yet. <a href="/admin/proxies/new">Add a proxy</a></p>
+    {% endfor %}
+  </fieldset>
+  <div class="submit"><button class="primary">Save changes</button> <a href="/admin/groups">Cancel</a></div>
+</form>
+{% endblock %}

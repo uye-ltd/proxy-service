@@ -1,0 +1,26 @@
+{% set section = "proxies" %}
+{% extends "base.html" %}
+{% import "fields.html" as fields %}
+{% block title %}Import list{% endblock %}
+{% block main %}
+<h1>Import list</h1>
+{{ fields.error_message(error) }}
+{% if report %}
+<section class="report" role="status">
+  <p><strong>{{ report.added }} added.</strong> {{ report.duplicates|length }} already saved or repeated, {{ report.errors|length }} not recognized. <a href="/admin/proxies">Show proxies</a></p>
+  {% if report.duplicates %}<p class="sub">Skipped lines: {{ report.duplicates|join(", ") }}</p>{% endif %}
+  {% if report.errors %}<ul>{% for item in report.errors %}<li>Line {{ item.line }}: {{ item.message }}</li>{% endfor %}</ul>{% endif %}
+</section>
+{% endif %}
+<form class="sheet" method="post" action="/admin/proxies/import">
+  <div class="field">
+    <label for="lines">Proxies, one per line</label>
+    <textarea id="lines" name="lines" rows="12" required spellcheck="false" autocomplete="off" aria-describedby="lines-hint" placeholder="203.0.113.10:8080:user:password&#10;socks5://user:password@proxy.example:1080"></textarea>
+    <p class="hint" id="lines-hint">Use host:port, host:port:user:password, or a full URL.</p>
+  </div>
+  {{ fields.scheme(values, "Protocol for lines without one") }}
+  {{ fields.details(values) }}
+  {{ fields.group_choices(values, groups) }}
+  <div class="submit"><button class="primary">Import list</button> <a href="/admin/proxies">Cancel</a></div>
+</form>
+{% endblock %}

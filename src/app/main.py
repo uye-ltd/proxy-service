@@ -26,6 +26,8 @@ from app.core.telemetry import configure_tracing
 from app.infra.crypto import PasswordCipher
 from app.infra.proxy_checker import HttpProxyChecker
 from app.infra.storage.base import StorageManager
+from app.web import STATIC
+from app.web import router as web_router
 from app.worker import run_checks
 
 DISTRIBUTION: Final[str] = "proxy-service"
@@ -117,6 +119,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_error_handlers(application)
     application.include_router(health_router)
     application.include_router(v1_router)
+    application.include_router(web_router)
+    application.mount("/admin/static", STATIC, name="static")
 
     @application.get("/metrics", include_in_schema=False)
     async def metrics(storage: Storage) -> Response:

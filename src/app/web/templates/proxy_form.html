@@ -1,0 +1,29 @@
+{% set section = "proxies" %}
+{% extends "base.html" %}
+{% import "fields.html" as fields %}
+{% block title %}{{ "Edit proxy" if proxy_id else "Add proxy" }}{% endblock %}
+{% block main %}
+<h1>{{ "Edit proxy" if proxy_id else "Add proxy" }}</h1>
+{{ fields.error_message(error) }}
+<form class="sheet" method="post" action="/admin/proxies{% if proxy_id %}/{{ proxy_id }}{% endif %}">
+  <div class="columns">
+    {{ fields.scheme(values, "Protocol") }}
+    {{ fields.field(values, "host", "Host", required=True) }}
+    {{ fields.field(values, "port", "Port", required=True, inputmode="numeric", size=6, maxlength=5) }}
+  </div>
+  <div class="columns">
+    {{ fields.field(values, "username", "Username") }}
+    <div class="field">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="new-password" aria-describedby="password-hint">
+      <p class="hint" id="password-hint">{% if has_password %}Leave blank to keep the saved password.{% elif error %}Enter the password again if this proxy needs one.{% else %}Shown only to services that request the proxy.{% endif %}</p>
+      {% if has_password %}<label class="choice"><input type="checkbox" name="clear_password"> Remove the saved password</label>{% endif %}
+    </div>
+  </div>
+  {{ fields.field(values, "name", "Name", maxlength=100) }}
+  {{ fields.details(values) }}
+  {{ fields.group_choices(values, groups) }}
+  <label class="choice"><input type="checkbox" name="enabled" {% if values.text("enabled") %}checked{% endif %}> Serve this proxy to other services</label>
+  <div class="submit"><button class="primary">{{ "Save changes" if proxy_id else "Add proxy" }}</button> <a href="/admin/proxies">Cancel</a></div>
+</form>
+{% endblock %}
