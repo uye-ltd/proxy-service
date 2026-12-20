@@ -4,9 +4,11 @@ from uuid import uuid4
 
 import pytest
 
-from app.services.groups import DuplicateGroupError, DuplicatePortError
+from app.services.consumers import DuplicateConsumerError
+from app.services.groups import DuplicateGroupError, DuplicatePortError, GroupNotFoundError
 from app.services.models import (
     CheckResult,
+    Consumer,
     Details,
     Endpoint,
     Group,
@@ -26,6 +28,11 @@ def make_proxy(host: str = "proxy.test", **changes: object) -> Proxy:
 def make_group(slug: str = "main", port: int | None = None) -> Group:
     """Build a group named after its slug."""
     return Group(id=uuid4(), slug=slug, name=slug.title(), port=port)
+
+
+def make_consumer(name: str = "parser-api", **changes: object) -> Consumer:
+    """Build an unassigned consumer."""
+    return replace(Consumer(id=uuid4(), name=name), **changes)  # type: ignore[arg-type]  # Tests pass valid fields.
 
 
 async def save(factory: UnitOfWorkFactory, *items: Proxy | Group) -> None:
@@ -202,3 +209,118 @@ class UnitOfWorkContract:
             await unit_of_work.commit()
         async with unit_of_work_factory() as unit_of_work:
             assert [s.total for s in await unit_of_work.groups.summaries()] == [0]
+
+    async def test_consumer_round_trip_and_order(
+        self, unit_of_work_factory: UnitOfWorkFactory
+    ) -> None:
+        group = make_group()
+        seen_at = datetime(2026, 12, 1, tzinfo=UTC)
+        full = make_consumer(
+            "b-app",
+            group_id=group.id,
+            per_instance=True,
+            instances=("b-app-1",),
+            last_seen_at=seen_at,
+        )
+        plain = make_consumer("a-app")
+        await save(unit_of_work_factory, group)
+
+        async with unit_of_work_factory() as unit_of_work:
+            await unit_of_work.consumers.add(full)
+            await unit_of_work.consumers.add(plain)
+            await unit_of_work.commit()
+
+        async with unit_of_work_factory() as unit_of_work:
+            assert await unit_of_work.consumers.find_all() == [plain, full]
+            assert await unit_of_work.consumers.get(full.id) == full
+            assert await unit_of_work.consumers.get(uuid4()) is None
+
+    async def test_consumer_name_and_group_are_checked(
+        self, unit_of_work_factory: UnitOfWorkFactory
+    ) -> None:
+        consumer = make_consumer()
+        async with unit_of_work_factory() as unit_of_work:
+            await unit_of_work.consumers.add(consumer)
+            await unit_of_work.commit()
+
+        with pytest.raises(DuplicateConsumerError):
+            async with unit_of_work_factory() as unit_of_work:
+                await unit_of_work.consumers.add(make_consumer())
+        with pytest.raises(GroupNotFoundError):
+            async with unit_of_work_factory() as unit_of_work:
+                await unit_of_work.consumers.add(make_consumer("other", group_id=uuid4()))
+        with pytest.raises(GroupNotFoundError):
+            async with unit_of_work_factory() as unit_of_work:
+                await unit_of_work.consumers.update(replace(consumer, group_id=uuid4()))
+
+    async def test_consumer_update_changes_only_group_and_flag(
+        self, unit_of_work_factory: UnitOfWorkFactory
+    ) -> None:
+        group = make_group()
+        seen_at = datetime(2026, 12, 1, tzinfo=UTC)
+        consumer = make_consumer(instances=("parser-api-1",), last_seen_at=seen_at)
+        await save(unit_of_work_factory, group)
+        async with unit_of_work_factory() as unit_of_work:
+            await unit_of_work.consumers.add(consumer)
+            await unit_of_work.commit()
+
+        async with unit_of_work_factory() as unit_of_work:
+            await unit_of_work.consumers.update(
+                replace(
+                    consumer, group_id=group.id, per_instance=True, instances=(), last_seen_at=None
+                )
+            )
+            await unit_of_work.consumers.update(make_consumer("absent"))
+            await unit_of_work.commit()
+
+        async with unit_of_work_factory() as unit_of_work:
+            stored = await unit_of_work.consumers.get(consumer.id)
+        assert stored == replace(consumer, group_id=group.id, per_instance=True)
+
+    async def test_record_seen_upserts_without_touching_assignment(
+        self, unit_of_work_factory: UnitOfWorkFactory
+    ) -> None:
+        group = make_group()
+        known = make_consumer("known", group_id=group.id, per_instance=True)
+        await save(unit_of_work_factory, group)
+        async with unit_of_work_factory() as unit_of_work:
+            await unit_of_work.consumers.add(known)
+            await unit_of_work.commit()
+        first = datetime(2026, 12, 1, tzinfo=UTC)
+        second = datetime(2026, 12, 2, tzinfo=UTC)
+
+        async with unit_of_work_factory() as unit_of_work:
+            await unit_of_work.consumers.record_seen(
+                {"known": ["known-2", "known-1", "known-2"]}, first
+            )
+            await unit_of_work.consumers.record_seen({}, first)
+            await unit_of_work.consumers.record_seen(
+                {"known": ["known-3"], "fresh": ["fresh"]}, second
+            )
+            await unit_of_work.commit()
+
+        async with unit_of_work_factory() as unit_of_work:
+            fresh, stored = await unit_of_work.consumers.find_all()
+        assert stored == replace(known, instances=("known-3",), last_seen_at=second)
+        assert (fresh.name, fresh.group_id, fresh.per_instance) == ("fresh", None, False)
+        assert (fresh.instances, fresh.last_seen_at) == (("fresh",), second)
+
+    async def test_deleting_a_group_unassigns_its_consumers(
+        self, unit_of_work_factory: UnitOfWorkFactory
+    ) -> None:
+        group = make_group()
+        consumer = make_consumer(group_id=group.id)
+        await save(unit_of_work_factory, group)
+        async with unit_of_work_factory() as unit_of_work:
+            await unit_of_work.consumers.add(consumer)
+            await unit_of_work.commit()
+
+        async with unit_of_work_factory() as unit_of_work:
+            assert await unit_of_work.groups.delete(group.id)
+            await unit_of_work.commit()
+
+        async with unit_of_work_factory() as unit_of_work:
+            assert await unit_of_work.consumers.get(consumer.id) == replace(consumer, group_id=None)
+            assert await unit_of_work.consumers.delete(consumer.id)
+            assert not await unit_of_work.consumers.delete(consumer.id)
+            await unit_of_work.commit()

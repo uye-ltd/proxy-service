@@ -1,9 +1,10 @@
 from dataclasses import replace
+from uuid import uuid4
 
 import pytest
 
 from app.services.errors import InvalidInputError
-from app.services.models import Details, Endpoint, Group
+from app.services.models import MAX_CONSUMER_NAME, Consumer, Details, Endpoint, Group
 from tests.contracts.unit_of_work import make_group
 
 
@@ -67,3 +68,17 @@ def test_group_needs_a_name() -> None:
 def test_gateway_port_is_limited(port: int) -> None:
     with pytest.raises(InvalidInputError, match="between 8080 and 8199"):
         make_group(port=port)
+
+
+@pytest.mark.parametrize(
+    "name", ["", "_a", "-a", ".a", "a b", "a/b", "я", "a\n", "x" * (MAX_CONSUMER_NAME + 1)]
+)
+def test_invalid_consumer_name_is_rejected_without_echo(name: str) -> None:
+    with pytest.raises(InvalidInputError, match="Name") as error:
+        Consumer(uuid4(), name)
+    assert not name.strip() or name not in str(error.value)
+
+
+@pytest.mark.parametrize("name", ["a", "Parser_API-2.x", "x" * MAX_CONSUMER_NAME])
+def test_valid_consumer_name_is_accepted(name: str) -> None:
+    assert Consumer(uuid4(), name).name == name

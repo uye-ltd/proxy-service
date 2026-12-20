@@ -304,7 +304,7 @@ exhaustive = true
 name = "Service modules layers"
 type = "layers"
 containers = ["app.services"]
-layers = ["checks | proxy_import | routing", "groups | proxies", "ports", "models", "errors"]
+layers = ["checks | consumers | proxy_import | routing", "groups | proxies", "ports", "models", "errors"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
