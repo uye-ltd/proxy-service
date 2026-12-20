@@ -6,6 +6,7 @@ from uuid import UUID
 
 from fastapi import Depends, Request
 
+from app.services.consumers import ConsumerDraft
 from app.services.errors import InvalidInputError
 from app.services.groups import GroupDraft
 from app.services.models import Details, Proxy
@@ -48,6 +49,15 @@ class FormValues:
     def group(self) -> GroupDraft:
         """Build the editable attributes of a group."""
         return GroupDraft(self.text("name"), self.port(), self.checked("sticky"))
+
+    def consumer(self) -> ConsumerDraft:
+        """Build the editable attributes of a service; a blank group means none."""
+        value = self.optional("group")
+        try:
+            group_id = UUID(value) if value else None
+        except ValueError as exc:
+            raise InvalidInputError("The selected group is invalid") from exc
+        return ConsumerDraft(group_id, self.checked("per_instance"))
 
     def ids(self) -> frozenset[UUID]:
         """Return the selected item IDs."""

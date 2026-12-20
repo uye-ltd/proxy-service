@@ -74,11 +74,11 @@ templates.env.globals.update(
 
 def render(request: Request, template: str, status: int = 200, **context: object) -> Response:
     """Render a template with the headers that protect admin pages."""
-    gateway_host = get_container(request).settings.gateway.public_host
+    gateway = get_container(request).settings.gateway
     return templates.TemplateResponse(
         request,
         template,
-        {"gateway_host": gateway_host, **context},
+        {"gateway_host": gateway.public_host, "shared_port": gateway.shared_port, **context},
         status_code=status,
         headers=dict(PAGE_HEADERS),
     )

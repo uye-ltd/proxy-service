@@ -2,12 +2,13 @@ import asyncio
 import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.services.models import CheckResult, Details, Endpoint, Proxy
+from app.config.settings import Settings
+from app.services.models import CheckResult, Consumer, Details, Endpoint, Proxy
 from app.web.proxies import by_line
 from app.web.rendering import line_class, paid_state
 from tests.contracts.unit_of_work import make_group, make_proxy, save
@@ -155,6 +156,7 @@ def test_password_never_appears_in_pages(
         admin.get(url),
         admin.get("/admin/groups"),
         admin.get(f"/admin/groups/{group.id}"),
+        admin.get("/admin/services"),
         admin.post(f"{url}/check"),
         admin.post(f"{url}/enabled", data={"enabled": "false"}),
         admin.post(url, data={**secret, "password": "s3cret"}),
@@ -162,7 +164,7 @@ def test_password_never_appears_in_pages(
         admin.post("/admin/proxies/import", data={"scheme": "http", "lines": "bad:s3cret"}),
     ]
 
-    assert [r.status_code for r in responses] == [200] * 6 + [422, 422, 200]
+    assert [r.status_code for r in responses] == [200] * 7 + [422, 422, 200]
     assert not [r.url for r in responses if "s3cret" in r.text]
 
 
@@ -394,3 +396,153 @@ def test_payment_dates_are_classified() -> None:
     assert paid_state(today - timedelta(days=1)) == "expired"
     assert paid_state(today) == "soon"
     assert paid_state(today + timedelta(days=30)) == "fine"
+
+
+def seed_consumer(
+    registry: FakeUnitOfWork,
+    name: str = "parser-api",
+    group_id: UUID | None = None,
+    instances: tuple[str, ...] = (),
+    last_seen_at: datetime | None = None,
+) -> Consumer:
+    consumer = Consumer(
+        id=uuid4(),
+        name=name,
+        group_id=group_id,
+        instances=instances,
+        last_seen_at=last_seen_at,
+    )
+    registry.state.consumers[consumer.id] = consumer
+    return consumer
+
+
+def only_consumer(registry: FakeUnitOfWork) -> Consumer:
+    [consumer] = registry.state.consumers.values()
+    return consumer
+
+
+def test_services_list_shows_unassigned_first(admin: TestClient, registry: FakeUnitOfWork) -> None:
+    group = make_group()
+    asyncio.run(save(lambda: registry, group))
+    seed_consumer(
+        registry, "alpha", group_id=group.id, last_seen_at=datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
+    )
+    seed_consumer(registry, "zeta", instances=("zeta-1", "zeta-2"))
+
+    page = admin.get("/admin/services").text
+
+    assert page.index("zeta") < page.index("alpha")
+    assert page.count("No group: connections are refused") == 1
+    assert "zeta-1, zeta-2" in page
+    assert "02 Jan 03:04 UTC" in page
+    assert "Never connected" in page
+    assert "HTTP_PROXY=http://proxy-service:3128" in page
+    assert "NO_PROXY=localhost,127.0.0.1,proxy-service" in page
+    assert 'aria-label="Group of alpha"' in page
+    assert 'aria-label="Delete zeta"' in page
+    assert 'Applies in groups set to "Use one proxy while it works".' in page
+    assert "appears again, without a group, when it next connects" in page
+
+
+def test_services_empty_state(admin: TestClient) -> None:
+    assert "appears here after its first connection" in admin.get("/admin/services").text
+
+
+def test_service_lifecycle(admin: TestClient, registry: FakeUnitOfWork) -> None:
+    group = make_group()
+    asyncio.run(save(lambda: registry, group))
+
+    added = admin.post("/admin/services", data={"name": " parser-api ", "group": str(group.id)})
+    assert added.headers["Location"] == "/admin/services"
+    consumer = only_consumer(registry)
+    assert (consumer.name, consumer.group_id, consumer.per_instance) == (
+        "parser-api",
+        group.id,
+        False,
+    )
+    url = f"/admin/services/{consumer.id}"
+
+    assert admin.post(url, data={"group": str(group.id), "per_instance": "on"}).status_code == 303
+    assert only_consumer(registry).per_instance is True
+    assert admin.post(url, data={"group": str(group.id)}).status_code == 303
+    assert only_consumer(registry).per_instance is False
+    assert admin.post(url, data={"group": ""}).status_code == 303
+    assert only_consumer(registry).group_id is None
+
+    assert admin.delete(url).status_code == 200
+    assert not registry.state.consumers
+
+
+def test_service_without_group_can_be_added(admin: TestClient, registry: FakeUnitOfWork) -> None:
+    admin.post("/admin/services", data={"name": "worker", "per_instance": "on"})
+
+    consumer = only_consumer(registry)
+    assert (consumer.group_id, consumer.per_instance) == (None, True)
+
+
+def test_service_errors_show_the_list_again(admin: TestClient, registry: FakeUnitOfWork) -> None:
+    seed_consumer(registry, "taken")
+    stale = str(uuid4())
+    cases = [
+        ({"name": "taken"}, "already exists"),
+        ({"name": "bad name!"}, "Name must"),
+        ({"name": "fresh", "group": "not-a-uuid"}, "group is invalid"),
+        ({"name": "fresh", "group": stale}, "was not found"),
+    ]
+
+    for data, message in cases:
+        rejected = admin.post("/admin/services", data={**data, "per_instance": "on"})
+        assert rejected.status_code == 422
+        assert message in rejected.text
+        assert f'value="{data["name"]}"' in rejected.text
+    assert len(registry.state.consumers) == 1
+
+
+def test_service_update_errors(admin: TestClient, registry: FakeUnitOfWork) -> None:
+    consumer = seed_consumer(registry)
+    url = f"/admin/services/{consumer.id}"
+
+    assert admin.post(url, data={"group": "nope"}).status_code == 422
+    assert admin.post(url, data={"group": str(uuid4())}).status_code == 422
+    assert only_consumer(registry) == consumer
+
+
+def test_missing_service_is_not_found(admin: TestClient) -> None:
+    url = f"/admin/services/{uuid4()}"
+
+    assert admin.post(url, data={}).status_code == 404
+    assert admin.delete(url).status_code == 404
+
+
+def test_service_names_are_escaped(admin: TestClient, registry: FakeUnitOfWork) -> None:
+    seed_consumer(registry, "a", instances=("<script>x</script>",))
+    rejected = admin.post("/admin/services", data={"name": "<b>x</b>"})
+
+    page = admin.get("/admin/services").text
+    assert "<script>x</script>" not in page
+    assert "&lt;script&gt;" in page
+    assert "<b>x</b>" not in rejected.text
+    assert "&lt;b&gt;x&lt;/b&gt;" in rejected.text
+
+
+def test_services_page_explains_a_disabled_shared_port(
+    admin: TestClient, settings: Settings
+) -> None:
+    settings.gateway.shared_port = None
+
+    page = admin.get("/admin/services").text
+
+    assert "shared port is disabled" in page
+    assert "HTTP_PROXY" not in page
+
+
+def test_service_changes_from_other_sites_are_rejected(
+    admin: TestClient, registry: FakeUnitOfWork
+) -> None:
+    consumer = seed_consumer(registry)
+    headers = {"Origin": "http://evil.test"}
+
+    assert admin.post("/admin/services", data={"name": "x"}, headers=headers).status_code == 403
+    assert admin.post(f"/admin/services/{consumer.id}", headers=headers).status_code == 403
+    assert admin.delete(f"/admin/services/{consumer.id}", headers=headers).status_code == 403
+    assert only_consumer(registry) == consumer
