@@ -1,5 +1,6 @@
 import re
-from collections.abc import Collection, Mapping
+import time
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Final, final
@@ -12,6 +13,12 @@ from app.services.ports import UnitOfWork
 
 RECREATION_PREFIX: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{12}_")
 INSTANCE_SUFFIX: Final[re.Pattern[str]] = re.compile(r"(?:-run-[0-9a-f]+|-\d+)$")
+
+# A container that has not connected for this long is no longer listed.
+CONTAINER_LIFETIME: Final[float] = 3600.0
+# New containers are stored at once; the time of the last connection only this often.
+SAVE_INTERVAL: Final[float] = 60.0
+MAX_CONTAINERS: Final[int] = 1000
 
 
 @final
@@ -108,3 +115,50 @@ async def record_seen(
     async with unit_of_work:
         await unit_of_work.consumers.record_seen(seen, seen_at)
         await unit_of_work.commit()
+
+
+@final
+class Sightings:
+    """Collect the containers that connect until they are stored."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        # The time of the latest connection of every container, by consumer name.
+        self._containers: dict[str, dict[str, float]] = {}
+        self._pending: set[str] = set()
+        self._urgent = False
+        self._save_at = clock()
+
+    def note(self, consumer: str, container: str) -> None:
+        """Remember a connection; new containers beyond the limit are ignored."""
+        if container not in self._containers.get(consumer, {}):
+            if sum(map(len, self._containers.values())) >= MAX_CONTAINERS:
+                return
+            self._urgent = True
+        self._containers.setdefault(consumer, {})[container] = self._clock()
+        self._pending.add(consumer)
+
+    def take(self) -> dict[str, tuple[str, ...]]:
+        """Return the containers of changed consumers when it is time to store them."""
+        now = self._clock()
+        self._forget(now - CONTAINER_LIFETIME)
+        if not self._pending or not (self._urgent or now >= self._save_at):
+            return {}
+        taken = {name: tuple(self._containers[name]) for name in self._pending}
+        self._pending.clear()
+        self._urgent = False
+        self._save_at = now + SAVE_INTERVAL
+        return taken
+
+    def restore(self, consumers: Iterable[str]) -> None:
+        """Keep consumers that could not be stored for the next attempt."""
+        self._pending.update(consumers)
+        self._urgent = True
+
+    def _forget(self, before: float) -> None:
+        current = {
+            name: {container: seen for container, seen in containers.items() if seen > before}
+            for name, containers in self._containers.items()
+        }
+        self._containers = {name: containers for name, containers in current.items() if containers}
+        self._pending &= self._containers.keys()

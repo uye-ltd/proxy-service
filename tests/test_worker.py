@@ -13,11 +13,12 @@ from app.container import AppContainer
 from app.infra.gateway.server import Gateway
 from app.infra.storage.base import StorageManager
 from app.main import create_app
+from app.services.consumers import Sightings
 from app.services.models import CheckResult, Details
 from app.services.routing import Route
-from app.worker import record_groups, run_checks, run_gateway
+from app.worker import record_groups, run_checks, run_gateway, save_sightings
 from tests.contracts.unit_of_work import make_group, make_proxy
-from tests.fakes import FakeChecker, make_handle
+from tests.fakes import FakeChecker, FakeUnitOfWork, make_handle
 
 
 async def test_failed_run_does_not_stop_the_worker(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -130,3 +131,20 @@ def test_group_metrics_follow_the_served_groups() -> None:
     record_groups([])
     assert sample("working_proxies", "paid") is None
     assert sample("paid_days_left", "paid") is None
+
+
+async def test_unsaved_sightings_are_stored_by_the_next_attempt() -> None:
+    uow = FakeUnitOfWork()
+    factory = MagicMock(side_effect=[ConnectionError("database is down"), uow])
+    sightings = Sightings()
+    sightings.note("api", "api-1")
+
+    with pytest.raises(ConnectionError):
+        await save_sightings(sightings, factory)
+    await save_sightings(sightings, factory)
+    await save_sightings(sightings, factory)
+
+    assert factory.call_count == 2
+    async with uow:
+        (stored,) = await uow.consumers.find_all()
+    assert (stored.name, stored.instances) == ("api", ("api-1",))

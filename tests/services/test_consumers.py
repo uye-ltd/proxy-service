@@ -3,10 +3,14 @@ from uuid import uuid4
 
 import pytest
 
+from app.services import consumers
 from app.services.consumers import (
+    CONTAINER_LIFETIME,
+    SAVE_INTERVAL,
     ConsumerDraft,
     ConsumerNotFoundError,
     DuplicateConsumerError,
+    Sightings,
     consumer_name,
     create_consumer,
     delete_consumer,
@@ -90,3 +94,31 @@ async def test_record_seen_commits_only_when_there_is_something() -> None:
         ("app-1", "app-2"),
         seen_at,
     )
+
+
+def test_sightings_are_stored_at_once_when_new_and_rarely_otherwise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 0.0
+    sightings = Sightings(clock=lambda: now)
+    assert sightings.take() == {}
+
+    sightings.note("api", "api-1")
+    assert sightings.take() == {"api": ("api-1",)}
+    sightings.note("api", "api-1")
+    assert sightings.take() == {}
+    now = SAVE_INTERVAL
+    assert sightings.take() == {"api": ("api-1",)}
+
+    sightings.note("api", "api-2")
+    taken = sightings.take()
+    assert taken == {"api": ("api-1", "api-2")}
+    sightings.restore(taken)
+    assert sightings.take() == taken
+
+    monkeypatch.setattr(consumers, "MAX_CONTAINERS", 2)
+    sightings.note("bot", "bot-1")
+    assert sightings.take() == {}
+    now += CONTAINER_LIFETIME
+    sightings.note("api", "api-2")
+    assert sightings.take() == {"api": ("api-2",)}

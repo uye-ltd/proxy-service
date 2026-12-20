@@ -35,7 +35,7 @@ class CheckSettings(BaseModel):
 
 
 class GatewaySettings(BaseModel):
-    """Forward proxy that gives every proxy group its own port."""
+    """Forward proxy with a port shared by all consumers and a port for every proxy group."""
 
     enabled: bool = Field(default=True, description="Open the gateway ports of proxy groups")
     host: str = Field(
@@ -45,6 +45,15 @@ class GatewaySettings(BaseModel):
     public_host: str = Field(
         default="proxy-service",
         description="Host name of the gateway in the addresses shown to consumers",
+    )
+    shared_port: int | None = Field(
+        default=3128,
+        ge=1024,
+        lt=8080,
+        description=(
+            "Port on which consumers are recognised by container name and use the group "
+            "assigned to them; below the ports of groups, empty to disable"
+        ),
     )
     refresh_interval: float = Field(
         default=5.0,
@@ -67,6 +76,12 @@ class GatewaySettings(BaseModel):
         ge=0,
         description="Seconds during which a proxy that failed is tried last",
     )
+
+    @field_validator("shared_port", mode="before")
+    @classmethod
+    def allow_empty_port(cls, value: object) -> object:
+        """Treat an empty environment variable as a disabled port."""
+        return None if value == "" else value
 
 
 class Settings(BaseSettings):

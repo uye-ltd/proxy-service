@@ -346,7 +346,7 @@ exhaustive = true
 name = "Gateway modules layers"
 type = "layers"
 containers = ["app.infra.gateway"]
-layers = ["server", "upstream", "protocol", "relay"]
+layers = ["server", "clients | upstream", "protocol", "relay"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]

@@ -35,13 +35,16 @@ def make_consumer(name: str = "parser-api", **changes: object) -> Consumer:
     return replace(Consumer(id=uuid4(), name=name), **changes)  # type: ignore[arg-type]  # Tests pass valid fields.
 
 
-async def save(factory: UnitOfWorkFactory, *items: Proxy | Group) -> None:
-    """Commit groups before the proxies that refer to them."""
+async def save(factory: UnitOfWorkFactory, *items: Proxy | Group | Consumer) -> None:
+    """Commit groups before the proxies and consumers that refer to them."""
     async with factory() as unit_of_work:
         for item in items:
             if isinstance(item, Group):
                 await unit_of_work.groups.add(item)
         await unit_of_work.proxies.add([item for item in items if isinstance(item, Proxy)])
+        for item in items:
+            if isinstance(item, Consumer):
+                await unit_of_work.consumers.add(item)
         await unit_of_work.commit()
 
 

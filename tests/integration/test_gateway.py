@@ -50,7 +50,7 @@ def make_route(port: int, *endpoints: Endpoint) -> Route:
 
 @asynccontextmanager
 async def run_gateway(client_tls: ssl.SSLContext, *routes: Route) -> AsyncIterator[Gateway]:
-    gateway = Gateway(GatewaySettings(), open_proxy(client_tls))
+    gateway = Gateway(GatewaySettings(shared_port=None), open_proxy(client_tls))
     await gateway.apply(routes)
     try:
         yield gateway
