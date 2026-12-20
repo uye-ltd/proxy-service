@@ -1,13 +1,9 @@
 {% set section = "proxies" %}
 {% extends "base.html" %}
+{% import "fields.html" as fields %}
 {% block title %}Proxies{% endblock %}
+{% block heading %}<h1>Proxies</h1>{% endblock %}
 {% block main %}
-<div class="heading">
-  <h1>Proxies</h1>
-  <a class="button" href="/admin/proxies/import">Import list</a>
-  <a class="button primary" href="/admin/proxies/new">Add proxy</a>
-</div>
-
 <form class="filters" action="/admin/proxies" hx-get="/admin/proxies" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true" hx-trigger="submit, change, input changed delay:300ms from:#search">
   <div class="field grow">
     <label for="search">Search</label>
@@ -28,21 +24,37 @@
     </select>
   </div>
   <noscript><button>Filter</button></noscript>
+  <div class="buttons">
+    <a class="button" href="/admin/proxies/import">Import list</a>
+    <a class="button primary" href="/admin/proxies/new">Add proxy</a>
+  </div>
 </form>
 
 <div id="results">
-  {% if proxies %}
-  <p class="count">{{ proxies|length }} {{ "proxy" if proxies|length == 1 else "proxies" }}</p>
-  <div class="scroll">
-    <table>
-      <thead><tr><th scope="col">Route to exit address</th><th scope="col">Details</th><th scope="col">Groups</th><th scope="col">Paid until</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
-      <tbody>{% for proxy in proxies %}{% include "proxy_row.html" %}{% endfor %}</tbody>
-    </table>
-  </div>
+  {% if lines %}
+  <p class="count">{{ count }} {{ "proxy" if count == 1 else "proxies" }}</p>
+  <table class="lines">
+    <colgroup><col class="c-track"><col><col class="c-exit"><col class="c-details"><col class="c-also"><col class="c-paid"><col class="c-actions"></colgroup>
+    <thead><tr><td></td><th scope="col">Proxy</th><th scope="col">Exit address</th><th scope="col">Details</th><th scope="col">Also in</th><th scope="col">Paid until</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
+    {% for line, proxies in lines %}
+    <tbody class="{{ line_class(line.port if line else none) }}">
+      <tr class="sign">
+        <td><span class="number">{{ line.port if line and line.port else "–" }}</span></td>
+        <th scope="rowgroup" colspan="6">{% if line %}<a href="/admin/groups/{{ line.id }}">{{ line.name }}</a>{% else %}No group{% endif %}</th>
+      </tr>
+      {% for proxy in proxies %}{% include "proxy_row.html" %}{% endfor %}
+    </tbody>
+    {% endfor %}
+  </table>
   {% elif filtered %}
-  <p class="empty">No proxies match these filters. <a href="/admin/proxies">Show all proxies</a></p>
+  <div class="empty">
+    <p class="lead">No proxies match these filters.</p>
+    <a class="button" href="/admin/proxies">Show all proxies</a>
+  </div>
   {% else %}
-  <p class="empty">No proxies yet. Add one, or import a list from your provider.</p>
+  <div class="empty">
+    <p class="lead">No proxies yet. Add one, or import a list from your provider.</p>
+  </div>
   {% endif %}
 </div>
 {% endblock %}

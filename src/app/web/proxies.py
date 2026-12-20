@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
@@ -7,7 +8,7 @@ from app.api.dependencies.registry import Checker, Registry, RegistryFactory
 from app.services.checks import check_proxy
 from app.services.errors import ConflictError, InvalidInputError
 from app.services.groups import list_groups
-from app.services.models import STATUSES, ProxyFilter
+from app.services.models import STATUSES, Group, Proxy, ProxyFilter
 from app.services.ports import UnitOfWork
 from app.services.proxies import (
     create_proxy,
@@ -19,7 +20,7 @@ from app.services.proxies import (
 )
 from app.services.proxy_import import ImportReport, import_proxies
 from app.web.forms import FormValues, SubmittedForm
-from app.web.rendering import PageRoute, render
+from app.web.rendering import PageRoute, line_order, render
 
 router = APIRouter(prefix="/proxies", route_class=PageRoute)
 
@@ -30,6 +31,23 @@ def parse_id(value: str) -> UUID | None:
         return UUID(value)
     except ValueError:
         return None
+
+
+def line_of(proxy: Proxy, group_id: UUID | None) -> Group | None:
+    """Choose the group to list a proxy under: the given one, or else its first."""
+    first = next(iter(proxy.groups), None)
+    return next((group for group in proxy.groups if group.id == group_id), first)
+
+
+def by_line(
+    proxies: Iterable[Proxy],
+    group_id: UUID | None = None,
+) -> list[tuple[Group | None, list[Proxy]]]:
+    """List each proxy once, under one of its groups."""
+    lines: dict[Group | None, list[Proxy]] = {}
+    for proxy in proxies:
+        lines.setdefault(line_of(proxy, group_id), []).append(proxy)
+    return sorted(lines.items(), key=lambda item: line_order(item[0]))
 
 
 @router.get("")
@@ -46,10 +64,12 @@ async def index(
         group_id=parse_id(group),
         status=status if status in STATUSES else None,
     )
+    proxies = await find_proxies(criteria, unit_of_work)
     return render(
         request,
         "proxies.html",
-        proxies=await find_proxies(criteria, unit_of_work),
+        count=len(proxies),
+        lines=by_line(proxies, criteria.group_id),
         groups=await list_groups(unit_of_work),
         criteria=criteria,
         filtered=criteria != ProxyFilter(),
@@ -180,11 +200,12 @@ async def toggle(
     proxy_id: UUID,
     unit_of_work: Registry,
     form: SubmittedForm,
+    line: str = "",
 ) -> Response:
     """Turn a proxy on or off and return its table row."""
     enabled = form.text("enabled") == "true"
     proxy = await set_proxy_enabled(proxy_id, unit_of_work, enabled=enabled)
-    return render(request, "proxy_row.html", proxy=proxy)
+    return render(request, "proxy_row.html", proxy=proxy, line=line_of(proxy, parse_id(line)))
 
 
 @router.post("/{proxy_id}/check")
@@ -193,10 +214,11 @@ async def check(
     proxy_id: UUID,
     factory: RegistryFactory,
     checker: Checker,
+    line: str = "",
 ) -> Response:
     """Check a proxy now and return its table row."""
     proxy = await check_proxy(proxy_id, factory, checker)
-    return render(request, "proxy_row.html", proxy=proxy)
+    return render(request, "proxy_row.html", proxy=proxy, line=line_of(proxy, parse_id(line)))
 
 
 @router.delete("/{proxy_id}")

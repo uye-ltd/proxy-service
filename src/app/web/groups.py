@@ -17,7 +17,7 @@ from app.services.models import Group, ProxyFilter
 from app.services.ports import UnitOfWork
 from app.services.proxies import find_proxies
 from app.web.forms import FormValues, SubmittedForm
-from app.web.rendering import PageRoute, render
+from app.web.rendering import PageRoute, line_order, render
 
 router = APIRouter(prefix="/groups", route_class=PageRoute)
 
@@ -37,7 +37,7 @@ async def group_list(
         request,
         "groups.html",
         422 if error else 200,
-        groups=groups,
+        groups=sorted(groups, key=lambda summary: line_order(summary.group)),
         values=values,
         error=error,
     )

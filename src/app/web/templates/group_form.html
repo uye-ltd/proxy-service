@@ -2,26 +2,30 @@
 {% extends "base.html" %}
 {% import "fields.html" as fields %}
 {% block title %}{{ group.name }}{% endblock %}
+{% block heading %}
+<h1 class="long {{ line_class(group.port) }}">{% if group.port %}<span class="number">{{ group.port }}</span>{% endif %}{{ group.name }}</h1>
+{% endblock %}
 {% block main %}
-<h1>{{ group.name }}</h1>
-{% if group.port %}
-<p>Services use this group as a proxy at <code>http://{{ gateway_host }}:{{ group.port }}</code></p>
-{% else %}
-<p>Services cannot use this group until it has a gateway port.</p>
-{% endif %}
+<p class="lead">{% if group.port %}Services use this group as a proxy at <code>http://{{ gateway_host }}:{{ group.port }}</code>{% else %}Services cannot use this group until it has a gateway port.{% endif %}</p>
 {{ fields.error_message(error) }}
-<form class="sheet" method="post" action="/admin/groups/{{ group.id }}">
+<form class="journey {{ line_class(group.port) }}" method="post" action="/admin/groups/{{ group.id }}">
+  {% call fields.station("Settings") %}
+  <div class="columns">
   {{ fields.field(values, "name", "Name", required=True, maxlength=100) }}
   {{ fields.field(values, "port", "Gateway port", "8080 to 8199. Services that use the current port lose access when you change it.", inputmode="numeric", maxlength=4, size=6) }}
+  </div>
   {{ fields.sticky(values) }}
+  {% endcall %}
+  {% call fields.station("Proxies") %}
   <fieldset class="members">
-    <legend>Proxies</legend>
+    <legend class="sr">Proxies</legend>
     {% for proxy in proxies %}
     <label class="choice"><input type="checkbox" name="selected" value="{{ proxy.id }}" {% if proxy.id|string in values.selected %}checked{% endif %}> {{ proxy.endpoint.address }} <span class="sub">{{ [proxy.endpoint.scheme|upper, proxy.endpoint.username, proxy.details.name, proxy.details.country]|select|join(", ") }}{% if not proxy.enabled %}, turned off{% endif %}</span></label>
     {% else %}
     <p class="hint">There are no proxies yet. <a href="/admin/proxies/new">Add a proxy</a></p>
     {% endfor %}
   </fieldset>
+  {% endcall %}
   <div class="submit"><button class="primary">Save changes</button> <a href="/admin/groups">Cancel</a></div>
 </form>
 {% endblock %}

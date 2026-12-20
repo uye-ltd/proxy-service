@@ -13,13 +13,26 @@
 </head>
 <body>
   <header class="site">
-    <span class="brand">Proxy service</span>
+    <span class="brand">
+      <svg viewBox="0 0 44 24" width="44" height="24" aria-hidden="true"><path class="mark-a" d="M3 19h9L30 5h11"/><path class="mark-b" d="M3 5h9l18 14h11"/><circle cx="21" cy="12" r="5"/></svg>
+      Proxy service
+    </span>
     <nav aria-label="Sections">
       <a href="/admin/proxies" {% if section == "proxies" %}aria-current="page"{% endif %}>Proxies</a>
       <a href="/admin/groups" {% if section == "groups" %}aria-current="page"{% endif %}>Groups</a>
     </nav>
   </header>
-  <main>{% block main %}{% endblock %}</main>
+  <main>
+    <div class="band">
+      <svg class="map" viewBox="0 0 620 150" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+        <path class="track-a" d="M620 46H330L250 126H120L96 150"/>
+        <path class="track-b" d="M620 104H470L366 0"/>
+        <circle cx="412" cy="46" r="11"/><circle cx="540" cy="46" r="11"/><circle cx="190" cy="126" r="11"/><circle cx="540" cy="104" r="11"/>
+      </svg>
+      <div class="title">{% block heading %}{% endblock %}</div>
+    </div>
+    <div class="body">{% block main %}{% endblock %}</div>
+  </main>
   <div id="notice" role="alert" hidden></div>
 </body>
 </html>

@@ -8,7 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.services.models import CheckResult, Details, Endpoint, Proxy
-from app.web.rendering import paid_state
+from app.web.proxies import by_line
+from app.web.rendering import line_class, paid_state
 from tests.contracts.unit_of_work import make_group, make_proxy, save
 from tests.fakes import FakeChecker, FakeUnitOfWork
 
@@ -44,6 +45,7 @@ def test_pages_carry_protective_headers(admin: TestClient) -> None:
     headers = admin.get("/admin/proxies").headers
 
     assert "script-src 'self'" in headers["Content-Security-Policy"]
+    assert "font-src 'self'" in headers["Content-Security-Policy"]
     assert "unsafe" not in headers["Content-Security-Policy"]
     assert headers["Cache-Control"] == "no-store"
     assert headers["Referrer-Policy"] == "same-origin"
@@ -56,6 +58,62 @@ def test_static_files_of_the_layout_exist(admin: TestClient) -> None:
 
     assert len(paths) == 4
     assert [admin.get(path).status_code for path in paths] == [200] * 4
+
+
+def test_fonts_of_the_stylesheet_exist(admin: TestClient) -> None:
+    fonts = re.findall(r'url\("([^"]+)"\)', admin.get("/admin/static/admin.css").text)
+
+    assert len(fonts) == 2
+    assert [admin.get(f"/admin/static/{font}").status_code for font in fonts] == [200] * 2
+
+
+@pytest.mark.parametrize(
+    ("port", "expected"),
+    [(None, "line-none"), (8080, "line-1"), (8087, "line-8"), (8088, "line-1")],
+)
+def test_gateway_port_sets_the_line_color(port: int | None, expected: str) -> None:
+    assert line_class(port) == expected
+
+
+def test_proxies_are_listed_once_by_line() -> None:
+    first, second = make_group("first", 8081), make_group("second", 8080)
+    closed = make_group("closed")
+    both = make_proxy("both.test", groups=(first, second))
+    other = make_proxy("other.test", groups=(second,))
+    without_port = make_proxy("closed.test", groups=(closed,))
+    alone = make_proxy("alone.test")
+    proxies = [alone, without_port, both, other]
+
+    assert by_line(proxies) == [
+        (second, [other]),
+        (first, [both]),
+        (closed, [without_port]),
+        (None, [alone]),
+    ]
+    assert by_line([both, other], second.id) == [(second, [both, other])]
+
+
+def test_list_uses_the_line_colors(admin: TestClient, registry: FakeUnitOfWork) -> None:
+    seed(registry, groups=(make_group(port=8081),))
+
+    assert '<tbody class="line-2">' in admin.get("/admin/proxies").text
+
+
+def test_row_keeps_its_line_after_an_action(admin: TestClient, registry: FakeUnitOfWork) -> None:
+    first, second = make_group("first", 8080), make_group("second", 8081)
+    proxy = seed(registry, groups=(first, second))
+    other = '<span class="line-name line-1">First</span>'
+
+    page = admin.get(f"/admin/proxies?group={second.id}").text
+    assert '<tbody class="line-2">' in page
+    assert other in page
+
+    for action in ("check", "enabled"):
+        url = f"/admin/proxies/{proxy.id}/{action}?line={second.id}"
+        assert url in page
+        row = admin.post(url, data={"enabled": "true"}).text
+        assert other in row
+        assert "line-name line-2" not in row
 
 
 @pytest.mark.parametrize(
@@ -196,6 +254,19 @@ def test_password_is_kept_replaced_or_removed(
     assert response.status_code == 303
     assert stored(registry).endpoint.password == password
     assert not stored(registry).enabled
+
+
+def test_url_field_is_not_submitted(admin: TestClient, registry: FakeUnitOfWork) -> None:
+    proxy = seed(registry)
+    new = admin.get("/admin/proxies/new").text
+    edit = admin.get(f"/admin/proxies/{proxy.id}").text
+
+    for page in (new, edit):
+        [field] = re.findall(r'<input id="url"[^>]*>', page)
+        assert "name=" not in field
+        assert "value=" not in field
+    assert "The saved password is not shown." not in new
+    assert "The saved password is not shown." in edit
 
 
 def test_duplicate_update_is_explained(admin: TestClient, registry: FakeUnitOfWork) -> None:
