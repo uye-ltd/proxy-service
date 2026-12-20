@@ -2,9 +2,10 @@
 
 Internal forward proxy: services connect to one stable address, and proxy-service picks an external proxy from its pool.
 
-- One gateway port per proxy group, for example one per country, for HTTP and SOCKS5 clients
+- One address for all services: a service is recognised by its container name and uses the proxy group assigned to it in the admin interface
+- A separate gateway port per proxy group, for clients outside Docker; every port accepts HTTP and SOCKS5
 - Rotation between the proxies of a group, or one proxy while it works, and failover when a proxy does not work
-- Admin interface at `/admin`: proxies, groups, entry of a proxy as one URL or as separate fields, import of pasted lists, a check button
+- Admin interface at `/admin`: proxies, groups, services, entry of a proxy as one URL or as separate fields, import of pasted lists, a check button
 - Background checks record status, latency, and exit address of every enabled proxy
 - Proxy passwords are encrypted in PostgreSQL
 
@@ -50,14 +51,14 @@ Open <http://127.0.0.1:8000>. Without a database the service still starts; its p
 
 ## Using the gateway
 
-Give a group a gateway port (8080 to 8199) in the admin interface, then point a service at it:
+Point every service at the same address:
 
 ```yaml
 services:
   app:
     environment:
-      HTTP_PROXY: http://proxy-service:8081
-      HTTPS_PROXY: http://proxy-service:8081
+      HTTP_PROXY: http://proxy-service:3128
+      HTTPS_PROXY: http://proxy-service:3128
       # Every internal service the app calls directly must be listed.
       NO_PROXY: localhost,127.0.0.1,proxy-service,postgres
     networks: [proxy-net]
@@ -66,9 +67,13 @@ networks:
     external: true
 ```
 
-Some programs read only the lower-case `http_proxy`, `https_proxy`, and `no_proxy`; set both when in doubt. The same port accepts SOCKS5 without a login. Use `socks5h://proxy-service:8081`, not `socks5://`, so that the host name is resolved by the external proxy.
+Some programs read only the lower-case `http_proxy`, `https_proxy`, and `no_proxy`; set both when in doubt. The same port accepts SOCKS5 without a login. Use `socks5h://proxy-service:3128`, not `socks5://`, so that the host name is resolved by the external proxy.
 
-To change the country of a service, change its port, or change the members of the group. Changes in the admin interface take effect within a few seconds without a restart.
+Then choose a proxy group for the service under "Services" in the admin interface. A service appears there after its first connection; until it has a group, its connections are refused with status 503. To avoid that, add it by name before its first start. Changes take effect for new connections within a few seconds, without a restart of the service.
+
+The service name is the container name without the instance number: `parser-api-1` and `parser-api-2` are both `parser-api`. All instances share the group. In a group that uses one proxy while it works they also share the proxy, unless "Separate proxy for each instance" is on for the service. A fixed `container_name` such as `worker-2` also loses its number and counts as an instance of `worker`.
+
+Names are recognised only for Docker Compose containers on `proxy-net`, not for Swarm or Kubernetes. Other clients can use the port of a group (8080 to 8199, set in the group) instead: `http://proxy-service:8081`.
 
 By default, every connection uses the next proxy of the group, so the external IP address changes between connections. For sites that bind a login to an IP address, select "Use one proxy while it works" in the group: the address then changes only when the proxy fails or is removed, and possibly once after a restart of the service. See [architecture](docs/architecture.md#gateway) for rotation and failover.
 

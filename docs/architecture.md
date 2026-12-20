@@ -42,20 +42,25 @@ Checks connect to the configured proxy addresses and send their credentials ther
 
 ## Gateway
 
-`run_gateway()` in `app/worker.py` loads the groups and their enabled proxies every `APP_GATEWAY__REFRESH_INTERVAL` seconds and opens or closes ports to match. While the database is unavailable, the last loaded routes stay in use. Open connections survive a port change but not a restart of the service.
+`run_gateway()` in `app/worker.py` loads the groups, their enabled proxies, and their consumers every `APP_GATEWAY__REFRESH_INTERVAL` seconds and opens or closes ports to match. While the database is unavailable, the last loaded routes stay in use. Open connections survive a port change but not a restart of the service.
 
 | Module of `app/infra/gateway/` | Responsibility |
 | --- | --- |
-| `server.py` | Listeners, failover, metrics, and logs |
+| `server.py` | Listeners, choice of the group, failover, metrics, and logs |
+| `clients.py` | Container and consumer name of a client address |
 | `upstream.py` | Connections through HTTP, HTTPS, and SOCKS5 proxies |
 | `protocol.py` | Requests from clients and error replies |
 | `relay.py` | Copying bytes, the idle timeout, and closing connections |
+
+A connection to the port of a group uses that group. On the shared port (`APP_GATEWAY__SHARED_PORT`) the gateway looks up the host name of the client address for every connection, so an address that moves to another container never keeps the old group. Docker answers with `<container>.<network>`; `consumer_name()` in `app/services/consumers.py` removes the instance number. A client without a usable name or without an assigned group receives 503. `Sightings` collects the names in memory, and `run_gateway()` stores new containers at the next refresh and the time of the last connection once a minute. Containers that have not connected for an hour are no longer listed.
 
 The first byte of a connection selects SOCKS5 or HTTP. `CONNECT` and SOCKS5 open a tunnel. A plain `http://` request carries one exchange per connection, and its connection headers are removed. UDP, and therefore HTTP/3, is not supported.
 
 `Rotation` in `app/services/routing.py` takes turns between the proxies of a group. Proxies that failed their latest check or a recent connection come last, so they are used only when nothing else works.
 
 A sticky group (`Group.sticky`) keeps one primary proxy first instead. When the primary fails its check, is postponed, or leaves the group, the first reliable proxy replaces it and stays primary after the old one recovers. A connection that the primary cannot carry to its target uses another proxy without replacing the primary. The primary is kept in memory: after a restart it is the first reliable proxy by address, so the external IP address can change once.
+
+A consumer with `per_instance` gives each of its containers its own primary in a sticky group: a new container takes the reliable proxy that the fewest other containers keep. The primary belongs to the container name, so it survives a recreated container, and is released after a day without connections.
 
 One connection tries up to `APP_GATEWAY__ATTEMPTS` proxies:
 
@@ -66,7 +71,7 @@ One connection tries up to `APP_GATEWAY__ATTEMPTS` proxies:
 | A plain HTTP request was sent, but no response arrived | Only for `GET`, `HEAD`, and `OPTIONS` without a body, and not after a timeout | No |
 | Data has started to flow | No | No |
 
-The client receives 502 when every attempt failed and 503 when the group has no enabled proxies; SOCKS5 clients receive reply codes 4 and 1. The gateway never connects to a target directly and never resolves its name. It therefore neither reveals the server's address nor gives access to internal services.
+The client receives 502 when every attempt failed and 503 when the group has no enabled proxies or the consumer has no group; SOCKS5 clients receive reply codes 4 and 1. The gateway never connects to a target directly and never resolves its name. It therefore neither reveals the server's address nor gives access to internal services.
 
 ## Errors
 

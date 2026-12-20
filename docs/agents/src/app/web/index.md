@@ -2,7 +2,7 @@
 
 The admin interface: server-rendered Jinja2 pages with HTMX, served under `/admin`.
 
-- `router.py` combines the sections and redirects `/` to the proxy list; `proxies.py` and `groups.py` hold the pages. They call the same use cases as the API and never import infrastructure modules.
+- `router.py` combines the sections and redirects `/` to the proxy list; `proxies.py`, `groups.py`, and `consumers.py` (shown as "Services") hold the pages. They call the same use cases as the API and never import infrastructure modules.
 - `rendering.py`: `render()` adds the page security headers; `PageRoute` shows errors as HTML, while HTMX requests get problem details that `static/admin.js` displays.
 - `security.py`: `require_same_origin` rejects changes requested by other sites. Every section router is included with it.
 - `forms.py`: `FormValues` reads and validates forms. Do not declare `Form()` parameters: FastAPI validation errors echo submitted values, including passwords.
