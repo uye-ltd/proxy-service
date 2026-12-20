@@ -10,10 +10,13 @@
     <thead><tr><th scope="col">Group</th><th scope="col">Address for services</th><th scope="col">Proxies in use</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
     <tbody>
       {% for item in groups %}
-      <tr>
-        <td><a href="/admin/groups/{{ item.group.id }}">{{ item.group.name }}</a></td>
+      <tr class="{{ line_class(item.group.port) }}">
+        <td class="group"><span class="badge number">{{ item.group.port or "–" }}</span> <a href="/admin/groups/{{ item.group.id }}">{{ item.group.name }}</a></td>
         <td>{% if item.group.port %}<code>http://{{ gateway_host }}:{{ item.group.port }}</code>{% else %}No port{% endif %}</td>
-        <td>{{ item.enabled }} of {{ item.total }}{% if item.group.sticky %}<div class="sub">One at a time</div>{% endif %}</td>
+        <td>
+          {# Long lines show the first stations only; the text has the exact numbers. #}
+          <div class="stations {{ "closed" if not item.total }}" aria-hidden="true">{% for number in range([item.total, 10]|min) %}<i class="{{ "open" if number < item.enabled }}"></i>{% endfor %}</div>
+          {{ item.enabled }} of {{ item.total }}{% if item.group.sticky %}<div class="sub">One at a time</div>{% endif %}</td>
         <td class="actions"><button type="button" class="danger" hx-delete="/admin/groups/{{ item.group.id }}" hx-target="closest tr" hx-swap="outerHTML" hx-confirm="Delete the group {{ item.group.name }}? Its proxies stay, but services that use its port lose access.">Delete</button></td>
       </tr>
       {% endfor %}
@@ -21,7 +24,10 @@
   </table>
 </div>
 {% else %}
-<p class="empty">No groups yet. Each group has its own gateway port, so add one to start serving proxies.</p>
+<div class="empty">
+  <p>No groups yet. Each group has its own gateway port, so add one to start serving proxies.</p>
+  <a class="button primary" href="#name">Add group</a>
+</div>
 {% endif %}
 
 <h2>Add group</h2>

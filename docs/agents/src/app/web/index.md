@@ -11,8 +11,11 @@ The admin interface: server-rendered Jinja2 pages with HTMX, served under `/admi
 - The URL field of the proxy form is filled and read only by `static/admin.js`. It has no `name`, so the password is submitted once and never rendered back. Its parser follows `parse_line` in `src/app/services/proxy_import.py`; change them together.
 - Creating and editing use plain form posts with a redirect. HTMX handles filtering and the row actions, which return `proxy_row.html`.
 - `static/htmx-<version>.min.js` is vendored from the `htmx.org` npm package. To update it, replace the file and its name in `templates/base.html`.
+- `static/sofia-sans-<subset>-<version>.woff2` are vendored from the `@fontsource-variable/sofia-sans` npm package (OFL; keep `sofia-sans-LICENSE.txt`). To update them, replace the files, their names and the `unicode-range` values in `static/admin.css`.
 
 ## Decisions
 
+- The interface looks like a metro map: a group is a line and a proxy runs along the line of its first group. `line_class` in `rendering.py` picks one of eight colors from the gateway port; keep `LINE_COLORS` and the `.line-N` classes in step. A group without a port is neutral.
+- The shape of a line shows the last check: solid for working, broken with a cross for failed, dotted for not checked. Red is reserved for failures and deletion, and color is never the only signal.
 - The interface has no login: access is limited by the network (see [deployment](../../../../deployment.md)).
 - Proxy passwords leave the service only as logins to the proxies; neither the interface nor the API shows them.

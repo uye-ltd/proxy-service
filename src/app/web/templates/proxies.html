@@ -40,9 +40,15 @@
     </table>
   </div>
   {% elif filtered %}
-  <p class="empty">No proxies match these filters. <a href="/admin/proxies">Show all proxies</a></p>
+  <div class="empty">
+    <p>No proxies match these filters.</p>
+    <a class="button" href="/admin/proxies">Show all proxies</a>
+  </div>
   {% else %}
-  <p class="empty">No proxies yet. Add one, or import a list from your provider.</p>
+  <div class="empty">
+    <p>No proxies yet. Add one, or import a list from your provider.</p>
+    <a class="button primary" href="/admin/proxies/new">Add proxy</a> <a class="button" href="/admin/proxies/import">Import list</a>
+  </div>
   {% endif %}
 </div>
 {% endblock %}

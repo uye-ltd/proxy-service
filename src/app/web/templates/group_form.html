@@ -3,11 +3,14 @@
 {% import "fields.html" as fields %}
 {% block title %}{{ group.name }}{% endblock %}
 {% block main %}
-<h1>{{ group.name }}</h1>
+<div class="title {{ line_class(group.port) }}">
+  {% if group.port %}<span class="badge number">{{ group.port }}</span>{% endif %}
+  <h1>{{ group.name }}</h1>
+</div>
 {% if group.port %}
-<p>Services use this group as a proxy at <code>http://{{ gateway_host }}:{{ group.port }}</code></p>
+<p class="sign">Services use this group as a proxy at <code>http://{{ gateway_host }}:{{ group.port }}</code></p>
 {% else %}
-<p>Services cannot use this group until it has a gateway port.</p>
+<p class="sign closed">Services cannot use this group until it has a gateway port.</p>
 {% endif %}
 {{ fields.error_message(error) }}
 <form class="sheet" method="post" action="/admin/groups/{{ group.id }}">

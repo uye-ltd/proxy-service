@@ -17,6 +17,8 @@
 </div>
 {% endmacro %}
 
+{% macro line_badge(group) %}<span class="badge {{ line_class(group.port) }}">{{ group.name }}</span>{% endmacro %}
+
 {% macro sticky(values) %}
 <div class="field">
   <label class="choice"><input type="checkbox" name="sticky" aria-describedby="sticky-hint" {% if values.checked("sticky") %}checked{% endif %}> Use one proxy while it works</label>
@@ -27,11 +29,13 @@
 {% macro group_choices(values, groups) %}
 <fieldset>
   <legend>Groups</legend>
+  <div class="badges">
   {% for item in groups %}
-  <label class="choice"><input type="checkbox" name="selected" value="{{ item.group.id }}" {% if item.group.id|string in values.selected %}checked{% endif %}> {{ item.group.name }}</label>
+  <label class="choice"><input type="checkbox" name="selected" value="{{ item.group.id }}" {% if item.group.id|string in values.selected %}checked{% endif %}> {{ line_badge(item.group) }}</label>
   {% else %}
   <p class="hint">There are no groups yet. <a href="/admin/groups">Add a group</a>.</p>
   {% endfor %}
+  </div>
 </fieldset>
 {% endmacro %}
 

@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.services.models import CheckResult, Details, Endpoint, Proxy
-from app.web.rendering import paid_state
+from app.web.rendering import line_class, paid_state
 from tests.contracts.unit_of_work import make_group, make_proxy, save
 from tests.fakes import FakeChecker, FakeUnitOfWork
 
@@ -44,6 +44,7 @@ def test_pages_carry_protective_headers(admin: TestClient) -> None:
     headers = admin.get("/admin/proxies").headers
 
     assert "script-src 'self'" in headers["Content-Security-Policy"]
+    assert "font-src 'self'" in headers["Content-Security-Policy"]
     assert "unsafe" not in headers["Content-Security-Policy"]
     assert headers["Cache-Control"] == "no-store"
     assert headers["Referrer-Policy"] == "same-origin"
@@ -56,6 +57,34 @@ def test_static_files_of_the_layout_exist(admin: TestClient) -> None:
 
     assert len(paths) == 4
     assert [admin.get(path).status_code for path in paths] == [200] * 4
+
+
+def test_fonts_of_the_stylesheet_exist(admin: TestClient) -> None:
+    fonts = re.findall(r'url\("([^"]+)"\)', admin.get("/admin/static/admin.css").text)
+
+    assert len(fonts) == 2
+    assert [admin.get(f"/admin/static/{font}").status_code for font in fonts] == [200] * 2
+
+
+@pytest.mark.parametrize(
+    ("port", "expected"),
+    [(None, "line-none"), (8080, "line-1"), (8087, "line-8"), (8088, "line-1")],
+)
+def test_gateway_port_sets_the_line_color(port: int | None, expected: str) -> None:
+    assert line_class(port) == expected
+
+
+def test_proxy_takes_the_line_color_of_its_first_group(
+    admin: TestClient, registry: FakeUnitOfWork
+) -> None:
+    proxy = seed(registry)
+    assert 'class="route unknown line-none"' in admin.get("/admin/proxies").text
+
+    registry.state.proxies[proxy.id] = replace(proxy, groups=(make_group(port=8081),))
+
+    page = admin.get("/admin/proxies").text
+    assert 'class="route unknown line-2"' in page
+    assert '<span class="badge line-2">Main</span>' in page
 
 
 @pytest.mark.parametrize(
