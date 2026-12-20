@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 from app.api.dependencies.container import get_container
 from app.api.errors import status_for_error
 from app.services.errors import ServiceError
-from app.services.models import GATEWAY_PORTS, CheckError
+from app.services.models import GATEWAY_PORTS, CheckError, Group
 
 type PaidState = Literal["expired", "soon", "fine"]
 
@@ -54,6 +54,13 @@ def line_class(port: int | None) -> str:
     if port is None:
         return "line-none"
     return f"line-{(port - GATEWAY_PORTS[0]) % LINE_COLORS + 1}"
+
+
+def line_order(group: Group | None) -> tuple[bool, bool, int, str]:
+    """Sort groups by gateway port, then those without a port, then the absence of a group."""
+    if group is None:
+        return True, True, 0, ""
+    return False, group.port is None, group.port or 0, group.name
 
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")

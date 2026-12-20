@@ -17,7 +17,7 @@
 </div>
 {% endmacro %}
 
-{% macro line_badge(group) %}<span class="badge {{ line_class(group.port) }}">{{ group.name }}</span>{% endmacro %}
+{% macro line_badge(group) %}<span class="line-name {{ line_class(group.port) }}">{{ group.name }}</span>{% endmacro %}
 
 {% macro sticky(values) %}
 <div class="field">
@@ -28,8 +28,8 @@
 
 {% macro group_choices(values, groups) %}
 <fieldset>
-  <legend>Groups</legend>
-  <div class="badges">
+  <legend class="sr">Groups</legend>
+  <div class="options">
   {% for item in groups %}
   <label class="choice"><input type="checkbox" name="selected" value="{{ item.group.id }}" {% if item.group.id|string in values.selected %}checked{% endif %}> {{ line_badge(item.group) }}</label>
   {% else %}
@@ -46,6 +46,13 @@
   {{ field(values, "paid_until", "Paid until", type="date") }}
 </div>
 {{ field(values, "comment", "Comment", maxlength=500) }}
+{% endmacro %}
+
+{% macro station(title, hint=None) %}
+<section class="station">
+  <div class="name"><h2>{{ title }}</h2>{% if hint %}<p class="hint">{{ hint }}</p>{% endif %}</div>
+  <div class="content">{{ caller() }}</div>
+</section>
 {% endmacro %}
 
 {% macro error_message(error) %}

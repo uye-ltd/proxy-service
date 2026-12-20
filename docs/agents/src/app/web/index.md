@@ -15,7 +15,9 @@ The admin interface: server-rendered Jinja2 pages with HTMX, served under `/admi
 
 ## Decisions
 
-- The interface looks like a metro map: a group is a line and a proxy runs along the line of its first group. `line_class` in `rendering.py` picks one of eight colors from the gateway port; keep `LINE_COLORS` and the `.line-N` classes in step. A group without a port is neutral.
-- The shape of a line shows the last check: solid for working, broken with a cross for failed, dotted for not checked. Red is reserved for failures and deletion, and color is never the only signal.
+- The interface looks like a metro map: a group is a line and its proxies are stations. `line_class` in `rendering.py` picks one of eight colors from the gateway port; keep `LINE_COLORS` and the `.line-N` classes in step. A group without a port is neutral.
+- The proxy list shows each proxy once: under the filtered group, or else under its first group. Row actions pass that group as `line`, so the returned row keeps its place and its "Also in" column.
+- Color is rationed. A line color appears only on the line, on the port number and on the dot before a group name; red means a problem; yellow belongs to the page band and the train of a running check. Color is never the only signal.
+- Circles are stations. Fields, buttons and signs share one corner radius and one height. Row actions stay plain text so that the data stands out.
 - The interface has no login: access is limited by the network (see [deployment](../../../../deployment.md)).
 - Proxy passwords leave the service only as logins to the proxies; neither the interface nor the API shows them.

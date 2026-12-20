@@ -1,8 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ title }}{% endblock %}
+{% block heading %}<h1>{{ title }}</h1>{% endblock %}
 {% block main %}
-<div class="dead-end" aria-hidden="true"></div>
-<h1>{{ title }}</h1>
-<p>{{ detail }}</p>
+<p class="lead">{{ detail }}</p>
 <p><a class="button primary" href="/admin/proxies">Go to proxies</a></p>
 {% endblock %}
