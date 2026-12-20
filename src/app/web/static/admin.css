@@ -199,11 +199,11 @@ thead th, thead td { padding-block: 0 0.5rem; color: var(--quiet); font-size: 0.
 
 /* Every group is a line from its number through all of its proxies. */
 .c-track { width: 5rem; }
-.c-exit { width: 12rem; }
+.c-exit { width: 14rem; }
 .c-details { width: 13rem; }
 .c-also { width: 10rem; }
 .c-paid { width: 8rem; }
-.c-actions { width: 16rem; }
+.c-actions { width: 15rem; }
 .lines .sign td, .lines .sign th { padding: 2.5rem 0 0.75rem; font-size: 1.25rem; line-height: 1.75rem; font-weight: 800; letter-spacing: -0.01em; }
 .lines tbody:first-of-type .sign > * { padding-top: 0.75rem; }
 .lines tbody:not(:has(.stop)) { display: none; }
