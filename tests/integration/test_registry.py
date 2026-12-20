@@ -17,7 +17,7 @@ async def engine(postgres_dsn: str) -> AsyncIterator[AsyncEngine]:
     """Connect to the migrated database and empty its tables."""
     engine = create_async_engine(postgres_dsn)
     async with engine.begin() as connection:
-        await connection.execute(text("TRUNCATE proxies, proxy_groups CASCADE"))
+        await connection.execute(text("TRUNCATE proxies, proxy_groups, consumers CASCADE"))
     yield engine
     await engine.dispose()
 

@@ -1,0 +1,75 @@
+{% set section = "services" %}
+{% extends "base.html" %}
+{% import "fields.html" as fields %}
+{% block title %}Services{% endblock %}
+{% block heading %}<h1>Services</h1>{% endblock %}
+{% block main %}
+{{ fields.error_message(error) }}
+{% if shared_port %}
+<section class="snippet" aria-labelledby="env-title">
+  <h2 id="env-title">Environment of a service</h2>
+  <pre><code>HTTP_PROXY=http://{{ gateway_host }}:{{ shared_port }}
+HTTPS_PROXY=http://{{ gateway_host }}:{{ shared_port }}
+NO_PROXY=localhost,127.0.0.1,{{ gateway_host }}</code></pre>
+  <p class="hint">Add every internal service that the application calls directly to <code>NO_PROXY</code>. The container must join the <code>proxy-net</code> network. The service is recognised by its container name and uses the group assigned to it below.</p>
+</section>
+{% else %}
+<p class="notice">The shared port is disabled, so services cannot be recognised by container name. Set it in the gateway settings to use this page.</p>
+{% endif %}
+
+{% if consumers %}
+<table class="network services">
+  <colgroup><col class="c-name"><col class="c-seen"><col class="c-group"><col class="c-sharing"><col class="c-save"></colgroup>
+  <thead><tr><th scope="col">Service</th><th scope="col">Last connection</th><th scope="col">Group</th><th scope="col">Proxies</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
+  <tbody>
+    {% for consumer in consumers %}
+    <tr class="{{ "unassigned" if not consumer.group_id }}">
+      <td class="sign">
+        <form id="service-{{ consumer.id }}" method="post" action="/admin/services/{{ consumer.id }}"></form>
+        <b>{{ consumer.name }}</b>
+        {% if not consumer.group_id %}<span class="mark">No group: connections are refused</span>{% endif %}
+        <span class="sub">{% if consumer.instances %}{{ consumer.instances|join(", ") }}{% else %}No containers yet{% endif %}</span>
+      </td>
+      <td>{% if consumer.last_seen_at %}<time datetime="{{ consumer.last_seen_at.isoformat() }}" title="{{ consumer.last_seen_at.strftime("%Y-%m-%d %H:%M") }} UTC">{{ consumer.last_seen_at.strftime("%d %b %H:%M") }} UTC</time>{% else %}<span class="sub">Never connected</span>{% endif %}</td>
+      <td>
+        <select name="group" form="service-{{ consumer.id }}" aria-label="Group of {{ consumer.name }}">
+          <option value="">No group</option>
+          {% for item in groups %}<option value="{{ item.group.id }}" {% if item.group.id == consumer.group_id %}selected{% endif %}>{{ item.group.name }}</option>{% endfor %}
+        </select>
+      </td>
+      <td>
+        <label class="choice"><input type="checkbox" name="per_instance" form="service-{{ consumer.id }}" aria-label="Separate proxy for each instance of {{ consumer.name }}" aria-describedby="sharing-{{ consumer.id }}" {% if consumer.per_instance %}checked{% endif %}> Separate proxy for each instance</label>
+        <span class="sub" id="sharing-{{ consumer.id }}">Applies in groups set to "Use one proxy while it works".</span>
+      </td>
+      <td class="actions">
+        <button type="submit" form="service-{{ consumer.id }}" aria-label="Save {{ consumer.name }}">Save</button>
+        <button type="button" aria-label="Delete {{ consumer.name }}" hx-delete="/admin/services/{{ consumer.id }}" hx-target="closest tr" hx-swap="outerHTML" hx-confirm="Delete the service {{ consumer.name }}? It appears again, without a group, when it next connects.">Delete</button>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="empty"><p class="lead">No services yet. A service appears here after its first connection through the shared port. You can also add one below to assign a group before it starts.</p></div>
+{% endif %}
+
+<form class="journey single" method="post" action="/admin/services">
+  {% call fields.station("Add service") %}
+  <div class="columns">
+    {{ fields.field(values, "name", "Name", "The container name without the instance number, for example parser-api.", required=True, maxlength=253) }}
+    <div class="field">
+      <label for="group">Group</label>
+      <select id="group" name="group">
+        <option value="">No group</option>
+        {% for item in groups %}<option value="{{ item.group.id }}" {% if values.text("group") == item.group.id|string %}selected{% endif %}>{{ item.group.name }}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
+  <div class="field">
+    <label class="choice"><input type="checkbox" name="per_instance" aria-describedby="per-instance-hint" {% if values.checked("per_instance") %}checked{% endif %}> Separate proxy for each instance</label>
+    <p class="hint" id="per-instance-hint">Applies in groups set to "Use one proxy while it works".</p>
+  </div>
+  <div><button class="primary">Add service</button></div>
+  {% endcall %}
+</form>
+{% endblock %}

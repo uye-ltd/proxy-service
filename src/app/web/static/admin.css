@@ -297,3 +297,26 @@ thead th, thead td { padding-block: 0 0.5rem; color: var(--quiet); font-size: 0.
   .station { grid-template-columns: minmax(0, 1fr); }
   .submit { padding-left: 2.5rem; }
 }
+
+/* Services: a table of applications; those without a group are marked in text and in red. */
+.snippet { max-width: 56rem; margin: 0 0 2.5rem; }
+.snippet h2 { margin-bottom: 0.5rem; }
+.snippet pre { margin: 0 0 0.5rem; padding: 0.75rem 1rem; overflow-x: auto; background: var(--wash); border-left: 4px solid var(--ink); border-radius: 4px; }
+.snippet code { white-space: pre; overflow-wrap: normal; }
+.notice { max-width: 56rem; margin: 0 0 2rem; padding: 0.75rem 1rem; border: 1px solid var(--rule); border-left: 4px solid var(--warn); border-radius: 4px; }
+.services { --line: var(--ink); }
+.services .actions { white-space: nowrap; }
+.services .actions button { margin-right: 0.25rem; }
+.services .sign .mark { display: block; color: var(--bad); font-size: 0.9375rem; font-weight: 700; }
+.services .unassigned td:first-child { border-left: 4px solid var(--bad); padding-left: 0.75rem; }
+.c-name { width: 16rem; }
+.c-seen { width: 10rem; }
+.c-group { width: 14rem; }
+.c-sharing { width: 18rem; }
+.c-save { width: 11rem; }
+@media (max-width: 78rem) {
+  .services tr { display: block; }
+  .services tbody td { display: block; }
+  .services .actions { margin-top: 0.5rem; }
+  .services .actions button:first-child { margin-left: -0.6rem; }
+}

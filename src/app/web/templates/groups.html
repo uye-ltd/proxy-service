@@ -17,7 +17,7 @@
       <td class="usage">{{ item.enabled }} of {{ item.total }}{% if item.group.sticky %}<span class="sub">One at a time</span>{% endif %}</td>
       {# Long lines show the first stations only; the text has the exact numbers. #}
       <td><div class="stations" aria-hidden="true">{% for number in range([item.total, 12]|min) %}<i class="{{ "open" if number < item.enabled }}"></i>{% endfor %}</div></td>
-      <td class="actions"><button type="button" hx-delete="/admin/groups/{{ item.group.id }}" hx-target="closest tr" hx-swap="outerHTML" hx-confirm="Delete the group {{ item.group.name }}? Its proxies stay, but services that use its port lose access.">Delete</button></td>
+      <td class="actions"><button type="button" hx-delete="/admin/groups/{{ item.group.id }}" hx-target="closest tr" hx-swap="outerHTML" hx-confirm="Delete the group {{ item.group.name }}? Its proxies stay, but services that use its port and services assigned to the group lose access.">Delete</button></td>
     </tr>
     {% endfor %}
   </tbody>

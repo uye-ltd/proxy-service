@@ -1,10 +1,11 @@
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from datetime import date, datetime
 from types import TracebackType
 from typing import Final, Self, cast, final
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    ARRAY,
     Boolean,
     Column,
     Date,
@@ -22,6 +23,7 @@ from sqlalchemy import (
     select,
     update,
 )
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -30,12 +32,14 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship, selectinload
 from app.core.metrics import observe_database_operation
 from app.infra.crypto import PasswordCipher
 from app.infra.storage.models import Base
+from app.services.consumers import DuplicateConsumerError
 from app.services.errors import UnavailableError
-from app.services.groups import DuplicateGroupError, DuplicatePortError
+from app.services.groups import DuplicateGroupError, DuplicatePortError, GroupNotFoundError
 from app.services.models import (
     CheckError,
     CheckResult,
     CheckStatus,
+    Consumer,
     Details,
     Endpoint,
     Group,
@@ -72,6 +76,22 @@ class GroupRow(Base):
     name: Mapped[str] = mapped_column(String(100))
     port: Mapped[int | None] = mapped_column(Integer, unique=True)
     sticky: Mapped[bool] = mapped_column(Boolean, server_default=false())
+
+
+class ConsumerRow(Base):
+    """Map consumers; deleting their group leaves them unassigned."""
+
+    __tablename__ = "consumers"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(253), unique=True)
+    group_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("proxy_groups.id", ondelete="SET NULL"),
+        index=True,
+    )
+    per_instance: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    instances: Mapped[list[str]] = mapped_column(ARRAY(String(253)), server_default="{}")
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ProxyRow(Base):
@@ -122,6 +142,18 @@ def group_conflict(exc: IntegrityError) -> DuplicateGroupError | DuplicatePortEr
     if "proxy_groups_port_key" in str(exc.orig):
         return DuplicatePortError()
     return DuplicateGroupError()
+
+
+def to_consumer(row: ConsumerRow) -> Consumer:
+    """Map a row to a service consumer."""
+    return Consumer(
+        id=row.id,
+        name=row.name,
+        group_id=row.group_id,
+        per_instance=row.per_instance,
+        instances=tuple(row.instances),
+        last_seen_at=row.last_seen_at,
+    )
 
 
 def check_values(result: CheckResult) -> dict[str, object]:
@@ -396,11 +428,102 @@ class PostgresGroupRepository:
 
 
 @final
+class PostgresConsumerRepository:
+    """Persist consumers through a SQLAlchemy session."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    @staticmethod
+    def _conflict(exc: IntegrityError, group_id: UUID | None) -> Exception:
+        if "consumers_group_id_fkey" in str(exc.orig) and group_id is not None:
+            return GroupNotFoundError(group_id)
+        return DuplicateConsumerError()
+
+    async def add(self, consumer: Consumer) -> None:
+        """Flush a new consumer into the active transaction."""
+        async with observe_database_operation(BACKEND, "consumers.insert"):
+            self._session.add(
+                ConsumerRow(
+                    id=consumer.id,
+                    name=consumer.name,
+                    group_id=consumer.group_id,
+                    per_instance=consumer.per_instance,
+                    instances=list(consumer.instances),
+                    last_seen_at=consumer.last_seen_at,
+                )
+            )
+            try:
+                await self._session.flush()
+            except IntegrityError as exc:
+                raise self._conflict(exc, consumer.group_id) from exc
+
+    async def get(self, consumer_id: UUID) -> Consumer | None:
+        """Read a consumer by ID."""
+        async with observe_database_operation(BACKEND, "consumers.get"):
+            row = await self._session.get(ConsumerRow, consumer_id)
+        return to_consumer(row) if row is not None else None
+
+    async def find_all(self) -> list[Consumer]:
+        """Read every consumer ordered by name."""
+        statement = select(ConsumerRow).order_by(ConsumerRow.name)
+        async with observe_database_operation(BACKEND, "consumers.find_all"):
+            rows = (await self._session.scalars(statement)).all()
+        return [to_consumer(row) for row in rows]
+
+    async def update(self, consumer: Consumer) -> None:
+        """Change the group and the per-instance flag."""
+        statement = (
+            update(ConsumerRow)
+            .where(ConsumerRow.id == consumer.id)
+            .values(group_id=consumer.group_id, per_instance=consumer.per_instance)
+        )
+        async with observe_database_operation(BACKEND, "consumers.update"):
+            try:
+                await self._session.execute(statement)
+            except IntegrityError as exc:
+                raise self._conflict(exc, consumer.group_id) from exc
+
+    async def record_seen(self, seen: Mapping[str, Collection[str]], seen_at: datetime) -> None:
+        """Upsert the instances and the time of the last sighting in one statement."""
+        if not seen:
+            return
+        rows = [
+            {
+                "id": uuid4(),
+                "name": name,
+                "instances": sorted(set(containers)),
+                "last_seen_at": seen_at,
+            }
+            for name, containers in sorted(seen.items())
+        ]
+        statement = insert(ConsumerRow).values(rows)
+        statement = statement.on_conflict_do_update(
+            index_elements=[ConsumerRow.name],
+            set_={
+                "instances": statement.excluded.instances,
+                "last_seen_at": statement.excluded.last_seen_at,
+            },
+        )
+        async with observe_database_operation(BACKEND, "consumers.record_seen"):
+            await self._session.execute(statement)
+
+    async def delete(self, consumer_id: UUID) -> bool:
+        """Delete a consumer."""
+        statement = (
+            delete(ConsumerRow).where(ConsumerRow.id == consumer_id).returning(ConsumerRow.id)
+        )
+        async with observe_database_operation(BACKEND, "consumers.delete"):
+            return (await self._session.scalar(statement)) is not None
+
+
+@final
 class PostgresUnitOfWork:
     """Own a session per use; commit explicitly and roll back everything else on exit."""
 
     proxies: PostgresProxyRepository
     groups: PostgresGroupRepository
+    consumers: PostgresConsumerRepository
 
     def __init__(self, sessions: async_sessionmaker[AsyncSession], cipher: PasswordCipher) -> None:
         self._sessions = sessions
@@ -413,6 +536,7 @@ class PostgresUnitOfWork:
         self._session = self._sessions()
         self.proxies = PostgresProxyRepository(self._session, self._cipher)
         self.groups = PostgresGroupRepository(self._session)
+        self.consumers = PostgresConsumerRepository(self._session)
         return self
 
     async def __aexit__(

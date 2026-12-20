@@ -7,6 +7,7 @@ import structlog
 
 from app.config import GatewaySettings
 from app.core.metrics import GATEWAY_ACTIVE, GATEWAY_ATTEMPTS, GATEWAY_CONNECTIONS
+from app.infra.gateway.clients import Lookup, parse_client, reverse_lookup
 from app.infra.gateway.protocol import (
     HttpRequest,
     Request,
@@ -17,10 +18,11 @@ from app.infra.gateway.protocol import (
 )
 from app.infra.gateway.relay import Stream, relay
 from app.infra.gateway.upstream import Connect, Dialer, UpstreamError, exchange, open_proxy
-from app.services.models import Endpoint
+from app.services.consumers import Sightings
+from app.services.models import Consumer, Endpoint
 from app.services.routing import Rotation, Route
 
-type Outcome = Literal["ok", "failed", "no_proxies", "bad_request", "aborted"]
+type Outcome = Literal["ok", "failed", "no_proxies", "unassigned", "bad_request", "aborted"]
 
 logger = structlog.get_logger()
 
@@ -34,29 +36,47 @@ def protocol_name(request: Request) -> str:
 
 @final
 class Gateway:
-    """Accept HTTP and SOCKS5 clients on one port per group and forward them through proxies.
+    """Accept HTTP and SOCKS5 clients and forward them through the proxies of a group.
 
+    A group port selects its group; on the shared port the container name of the client does.
     The gateway never connects to a target itself, so an unavailable group is an error.
     """
 
-    def __init__(self, settings: GatewaySettings, connect: Connect | None = None) -> None:
+    def __init__(
+        self,
+        settings: GatewaySettings,
+        connect: Connect | None = None,
+        lookup: Lookup = reverse_lookup,
+    ) -> None:
+        self.sightings = Sightings()
         self._settings = settings
+        self._lookup = lookup
         connect = connect or open_proxy(httpx2.create_ssl_context())
         self._dialer = Dialer(connect, settings.connect_timeout)
         self._rotation = Rotation(settings.cooldown)
         self._routes: dict[int, Route] = {}
+        # The route of every assigned consumer, by name.
+        self._consumers: dict[str, tuple[Route, Consumer]] = {}
         self._servers: dict[int, asyncio.Server] = {}
         self._failed_ports: set[int] = set()
         self._connections: set[asyncio.Task[None]] = set()
 
     async def apply(self, routes: Iterable[Route]) -> None:
         """Open and close ports to match the routes; open connections are kept."""
-        self._routes = {route.port: route for route in routes}
-        self._failed_ports &= self._routes.keys()
-        for port in self._servers.keys() - self._routes.keys():
+        routes = list(routes)
+        self._routes = {route.port: route for route in routes if route.port is not None}
+        self._consumers = {
+            consumer.name: (route, consumer) for route in routes for consumer in route.consumers
+        }
+
+        ports = set(self._routes)
+        if self._settings.shared_port is not None:
+            ports.add(self._settings.shared_port)
+        self._failed_ports &= ports
+        for port in self._servers.keys() - ports:
             self._servers.pop(port).close()
             logger.info("gateway_port_closed", port=port)
-        for port in sorted(self._routes.keys() - self._servers.keys()):
+        for port in sorted(ports - self._servers.keys()):
             await self._listen(port)
 
     async def _listen(self, port: int) -> None:
@@ -74,13 +94,15 @@ class Gateway:
             self._failed_ports.add(port)
         else:
             self._failed_ports.discard(port)
-            logger.info("gateway_port_opened", port=port, group=self._routes[port].group.slug)
+            route = self._routes.get(port)
+            logger.info("gateway_port_opened", port=port, group=route.group.slug if route else None)
 
     async def close(self) -> None:
         """Close every port and connection."""
         servers = list(self._servers.values())
         self._servers.clear()
         self._routes.clear()
+        self._consumers.clear()
         for server in servers:
             server.close()
 
@@ -114,13 +136,44 @@ class Gateway:
             GATEWAY_CONNECTIONS.labels(protocol=protocol, result=outcome).inc()
             await client.close()
 
+    async def _recognise(self, client: Stream) -> tuple[Route, str | None] | None:
+        """Find the route of a client of the shared port, and its container if that matters."""
+        address: str = client.writer.get_extra_info("peername")[0]
+        host = await self._lookup(address)
+        found = parse_client(host) if host is not None else None
+        if found is None:
+            logger.warning("gateway_client_unknown")
+            return None
+
+        self.sightings.note(found.consumer, found.container)
+        assigned = self._consumers.get(found.consumer)
+        if assigned is None:
+            logger.warning("gateway_client_unassigned", consumer=found.consumer)
+            return None
+        route, consumer = assigned
+        return route, found.container if consumer.per_instance else None
+
     async def _serve(self, client: Stream, request: Request, port: int) -> Outcome:
-        route = self._routes.get(port)
+        route, instance = self._routes.get(port), None
+        if port == self._settings.shared_port:
+            recognised = await self._recognise(client)
+            if recognised is None:
+                client.writer.write(refusal(request, 503))
+                return "unassigned"
+            route, instance = recognised
         if route is None or not route.proxies:
             client.writer.write(refusal(request, 503))
             return "no_proxies"
+        return await self._try_proxies(client, request, route, instance)
 
-        for proxy in self._rotation.order(route)[: self._settings.attempts]:
+    async def _try_proxies(
+        self,
+        client: Stream,
+        request: Request,
+        route: Route,
+        instance: str | None,
+    ) -> Outcome:
+        for proxy in self._rotation.order(route, instance)[: self._settings.attempts]:
             try:
                 await self._forward(client, request, proxy.endpoint)
             except UpstreamError as exc:

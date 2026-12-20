@@ -1,15 +1,17 @@
-from collections.abc import Awaitable, Callable, Collection, Iterable
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Self
 from unittest.mock import AsyncMock
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from app.infra.storage.base import StorageHandle
-from app.services.groups import DuplicateGroupError, DuplicatePortError
+from app.services.consumers import DuplicateConsumerError
+from app.services.groups import DuplicateGroupError, DuplicatePortError, GroupNotFoundError
 from app.services.models import (
     CheckResult,
+    Consumer,
     Endpoint,
     Group,
     GroupSummary,
@@ -26,9 +28,10 @@ class FakeState:
 
     proxies: dict[UUID, Proxy] = field(default_factory=dict)
     groups: dict[UUID, Group] = field(default_factory=dict)
+    consumers: dict[UUID, Consumer] = field(default_factory=dict)
 
     def copy(self) -> FakeState:
-        return FakeState(dict(self.proxies), dict(self.groups))
+        return FakeState(dict(self.proxies), dict(self.groups), dict(self.consumers))
 
 
 def matches(proxy: Proxy, criteria: ProxyFilter) -> bool:
@@ -149,7 +152,53 @@ class FakeGroups:
         if group is None:
             return False
         self._replace_membership(group, ())
+        for consumer in list(self._state.consumers.values()):
+            if consumer.group_id == group_id:
+                self._state.consumers[consumer.id] = replace(consumer, group_id=None)
         return True
+
+
+class FakeConsumers:
+    """Mirror `PostgresConsumerRepository` in memory."""
+
+    def __init__(self, state: FakeState) -> None:
+        self._state = state
+
+    def _check_group(self, group_id: UUID | None) -> None:
+        if group_id is not None and group_id not in self._state.groups:
+            raise GroupNotFoundError(group_id)
+
+    async def add(self, consumer: Consumer) -> None:
+        if any(other.name == consumer.name for other in self._state.consumers.values()):
+            raise DuplicateConsumerError
+        self._check_group(consumer.group_id)
+        self._state.consumers[consumer.id] = consumer
+
+    async def get(self, consumer_id: UUID) -> Consumer | None:
+        return self._state.consumers.get(consumer_id)
+
+    async def find_all(self) -> list[Consumer]:
+        return sorted(self._state.consumers.values(), key=lambda consumer: consumer.name)
+
+    async def update(self, consumer: Consumer) -> None:
+        current = self._state.consumers.get(consumer.id)
+        if current is None:
+            return
+        self._check_group(consumer.group_id)
+        self._state.consumers[consumer.id] = replace(
+            current, group_id=consumer.group_id, per_instance=consumer.per_instance
+        )
+
+    async def record_seen(self, seen: Mapping[str, Collection[str]], seen_at: datetime) -> None:
+        by_name = {consumer.name: consumer for consumer in self._state.consumers.values()}
+        for name, containers in seen.items():
+            current = by_name.get(name) or Consumer(id=uuid4(), name=name)
+            self._state.consumers[current.id] = replace(
+                current, instances=tuple(sorted(set(containers))), last_seen_at=seen_at
+            )
+
+    async def delete(self, consumer_id: UUID) -> bool:
+        return self._state.consumers.pop(consumer_id, None) is not None
 
 
 class FakeUnitOfWork:
@@ -157,6 +206,7 @@ class FakeUnitOfWork:
 
     proxies: FakeProxies
     groups: FakeGroups
+    consumers: FakeConsumers
 
     def __init__(self, state: FakeState | None = None) -> None:
         self.state = state if state is not None else FakeState()
@@ -166,6 +216,7 @@ class FakeUnitOfWork:
         self._staged = self.state.copy()
         self.proxies = FakeProxies(self._staged)
         self.groups = FakeGroups(self._staged)
+        self.consumers = FakeConsumers(self._staged)
         return self
 
     async def __aexit__(
@@ -179,6 +230,7 @@ class FakeUnitOfWork:
     async def commit(self) -> None:
         staged = self._staged.copy()
         self.state.proxies, self.state.groups = staged.proxies, staged.groups
+        self.state.consumers = staged.consumers
         self.commits += 1
 
 

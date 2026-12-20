@@ -148,3 +148,12 @@ def test_owner_dsn_is_a_secret() -> None:
     )
 
     assert "hunter2" not in repr(orm)
+
+
+def test_shared_port_can_be_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings().gateway.shared_port == 3128
+    monkeypatch.setenv("APP_GATEWAY__SHARED_PORT", "")
+    assert Settings().gateway.shared_port is None
+    monkeypatch.setenv("APP_GATEWAY__SHARED_PORT", "8080")
+    with pytest.raises(ValidationError):
+        Settings()

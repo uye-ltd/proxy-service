@@ -8,6 +8,8 @@ from app.container import AppContainer
 from app.core.metrics import GROUP_PAID_DAYS_LEFT, GROUP_WORKING_PROXIES
 from app.infra.gateway.server import Gateway
 from app.services.checks import check_enabled_proxies
+from app.services.consumers import Sightings, record_seen
+from app.services.ports import UnitOfWorkFactory
 from app.services.routing import Route, load_routes
 
 logger = structlog.get_logger()
@@ -39,6 +41,18 @@ def record_groups(routes: Iterable[Route]) -> None:
             GROUP_PAID_DAYS_LEFT.labels(group=slug).set(days)
 
 
+async def save_sightings(sightings: Sightings, factory: UnitOfWorkFactory) -> None:
+    """Store the containers that connected; a failed attempt is repeated later."""
+    seen = sightings.take()
+    if not seen:
+        return
+    try:
+        await record_seen(seen, datetime.now(UTC), factory())
+    except Exception:
+        sightings.restore(seen)
+        raise
+
+
 async def run_gateway(container: AppContainer) -> None:
     """Serve proxy groups until cancelled; without a database the last known routes stay."""
     settings = container.settings.gateway
@@ -51,6 +65,7 @@ async def run_gateway(container: AppContainer) -> None:
                 routes = await load_routes(factory())
                 record_groups(routes)
                 await gateway.apply(routes)
+                await save_sightings(gateway.sightings, factory)
                 failing = False
             except Exception:
                 # A long outage is logged once, not after every interval.

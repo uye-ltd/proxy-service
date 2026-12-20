@@ -1,10 +1,12 @@
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
+from datetime import datetime
 from types import TracebackType
 from typing import Protocol, Self
 from uuid import UUID
 
 from app.services.models import (
     CheckResult,
+    Consumer,
     Endpoint,
     Group,
     GroupSummary,
@@ -82,6 +84,37 @@ class GroupRepository(Protocol):
         ...
 
 
+class ConsumerRepository(Protocol):
+    """Store and retrieve consumers within a unit of work."""
+
+    async def add(self, consumer: Consumer) -> None:
+        """Stage a new consumer, or raise `DuplicateConsumerError` or `GroupNotFoundError`."""
+        ...
+
+    async def get(self, consumer_id: UUID) -> Consumer | None:
+        """Find a consumer by ID."""
+        ...
+
+    async def find_all(self) -> list[Consumer]:
+        """List every consumer ordered by name."""
+        ...
+
+    async def update(self, consumer: Consumer) -> None:
+        """Replace the group and the per-instance flag, or raise `GroupNotFoundError`."""
+        ...
+
+    async def record_seen(self, seen: Mapping[str, Collection[str]], seen_at: datetime) -> None:
+        """Upsert the containers seen per consumer name in one statement.
+
+        Unknown consumers are created without a group; known ones keep their group and flag.
+        """
+        ...
+
+    async def delete(self, consumer_id: UUID) -> bool:
+        """Remove a consumer and report whether it existed."""
+        ...
+
+
 class UnitOfWork(Protocol):
     """Manage a transaction whose changes require an explicit commit."""
 
@@ -93,6 +126,11 @@ class UnitOfWork(Protocol):
     @property
     def groups(self) -> GroupRepository:
         """Expose the group repository bound to this transaction."""
+        ...
+
+    @property
+    def consumers(self) -> ConsumerRepository:
+        """Expose the consumer repository bound to this transaction."""
         ...
 
     async def __aenter__(self) -> Self: ...

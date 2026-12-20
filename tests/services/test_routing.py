@@ -1,9 +1,9 @@
 from dataclasses import replace
 from datetime import date
 
-from app.services.models import CheckResult, Details
-from app.services.routing import Rotation, Route, load_routes
-from tests.contracts.unit_of_work import make_group, make_proxy, save
+from app.services.models import CheckResult, Details, Proxy
+from app.services.routing import INSTANCE_LIFETIME, Rotation, Route, load_routes
+from tests.contracts.unit_of_work import make_consumer, make_group, make_proxy, save
 from tests.fakes import FakeUnitOfWork
 
 
@@ -118,3 +118,43 @@ def test_group_forgets_its_proxy_when_it_takes_turns_again() -> None:
 
     assert [rotation.order(turns)[0] for _ in range(2)] == [first, second]
     assert rotation.order(sticky)[0] == first
+
+
+async def test_routes_contain_consumers_of_groups_without_a_port() -> None:
+    uow = FakeUnitOfWork()
+    used, unused = make_group("a"), make_group("b")
+    consumer = make_consumer("parser", group_id=used.id)
+    await save(lambda: uow, used, unused, consumer, make_consumer("new"))
+
+    assert await load_routes(uow) == [Route(None, used, (), (consumer,))]
+
+
+def test_instances_spread_over_the_proxies_of_a_sticky_group() -> None:
+    now = 0.0
+    first, second = make_proxy("a.test"), make_proxy("b.test")
+    route = Route(8080, replace(make_group(), sticky=True), (first, second))
+    rotation = Rotation(60, clock=lambda: now)
+
+    def chosen(*instances: str | None) -> list[Proxy]:
+        return [rotation.order(route, instance)[0] for instance in instances]
+
+    assert chosen(None, "x-1", "x-2", "x-3", "x-1", None) == [
+        first,
+        first,
+        second,
+        first,
+        first,
+        first,
+    ]
+
+    # Only instances of the broken proxy move, and they stay after it recovers.
+    rotation.pause(second)
+    assert chosen("x-1", "x-2") == [first, first]
+    rotation.resume(second)
+    assert chosen("x-2", "x-4") == [first, second]
+
+    # After a day without connections an instance gives its proxy up.
+    now = INSTANCE_LIFETIME / 2
+    assert chosen("x-4") == [second]
+    now = INSTANCE_LIFETIME
+    assert chosen("x-5", "x-4") == [first, second]

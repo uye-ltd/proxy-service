@@ -16,7 +16,7 @@ from app.infra.gateway.relay import Stream
 from app.infra.gateway.server import Gateway
 from app.services.models import Endpoint, Group, Proxy, Scheme
 from app.services.routing import Route
-from tests.contracts.unit_of_work import make_group, make_proxy
+from tests.contracts.unit_of_work import make_consumer, make_group, make_proxy
 
 # TCP, TLS and real listeners are covered by tests/integration/test_gateway.py.
 
@@ -393,15 +393,70 @@ async def test_ports_follow_the_routes(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(server, "logger", log)
     monkeypatch.setattr(asyncio, "start_server", start)
-    instance = Gateway(GatewaySettings())
+    instance = Gateway(GatewaySettings(shared_port=3128))
     routes = [Route(port, make_group(port=port), ()) for port in (8080, 8081, 8082)]
 
     await instance.apply(routes)
     await instance.apply(routes[1:])
-    assert opened.keys() == {8080, 8081}
+    assert opened.keys() == {3128, 8080, 8081}
     opened[8080].close.assert_called_once_with()
     opened[8081].close.assert_not_called()
+    opened[3128].close.assert_not_called()
     log.error.assert_called_once_with("gateway_port_unavailable", port=8082, errno=errno.EADDRINUSE)
 
     await instance.close()
     opened[8081].wait_closed.assert_awaited_once_with()
+
+
+SHARED: Final[int] = 3128
+
+
+async def ask(instance: Gateway, data: bytes = CONNECT) -> bytes:
+    """Send a request to the shared port; the lookup ignores the address of the client."""
+    near, far = await open_pair()
+    peer = MagicMock(wraps=far.writer)
+    peer.get_extra_info = lambda _: ("172.25.0.2", 40000)
+    serving = asyncio.create_task(instance.handle(Stream(far.reader, peer), SHARED))
+    near.writer.write(data)
+    near.writer.write_eof()
+    reply = await near.reader.read()
+    await serving
+    await near.close()
+    return reply
+
+
+async def test_shared_port_selects_the_group_by_container_name() -> None:
+    lookup = AsyncMock()
+    proxies = ("a", "b")
+    network = Network(dict.fromkeys(proxies, echo_tunnel))
+    options = GatewaySettings(shared_port=SHARED)
+    instance = Gateway(options, network.connect, lookup)
+    group = replace(make_group(), sticky=True)
+    parser = make_consumer("parser", group_id=group.id, per_instance=True)
+    bot = make_consumer("bot", group_id=group.id)
+    instance._servers = {SHARED: MagicMock(wait_closed=AsyncMock())}
+    await instance.apply([Route(None, group, tuple(map(proxy, proxies)), (parser, bot))])
+
+    # Containers of the parser have their own proxies; those of the bot share one.
+    names = ("parser-1", "parser-2", "parser-1", "bot-1", "bot-2")
+    lookup.side_effect = [f"{name}.proxy-net" for name in names]
+    for _ in names:
+        assert (await ask(instance)).startswith(ESTABLISHED)
+    lookup.assert_awaited_with("172.25.0.2")
+    assert network.dialed == ["a", "b", "a", "a", "a"]
+    assert instance.sightings.take() == {
+        "parser": ("parser-1", "parser-2"),
+        "bot": ("bot-1", "bot-2"),
+    }
+
+    before = count("connections_total", protocol="connect", result="unassigned")
+    lookup.side_effect = ["new-1.proxy-net", None, "bad name", None]
+    for _ in range(3):
+        assert (await ask(instance)).startswith(b"HTTP/1.1 503 ")
+    assert (await ask(instance, SOCKS))[2:4] == b"\x05\x01"
+    assert count("connections_total", protocol="connect", result="unassigned") == before + 3
+    assert instance.sightings.take() == {"new": ("new-1",)}
+    assert len(network.dialed) == 5
+
+    await asyncio.gather(*network.tasks)
+    await instance.close()

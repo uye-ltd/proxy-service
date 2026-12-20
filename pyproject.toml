@@ -304,7 +304,7 @@ exhaustive = true
 name = "Service modules layers"
 type = "layers"
 containers = ["app.services"]
-layers = ["checks | proxy_import | routing", "groups | proxies", "ports", "models", "errors"]
+layers = ["checks | consumers | proxy_import | routing", "groups | proxies", "ports", "models", "errors"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -325,7 +325,7 @@ exhaustive = true
 name = "Admin interface modules layers"
 type = "layers"
 containers = ["app.web"]
-layers = ["router", "groups | proxies", "forms | rendering | security"]
+layers = ["router", "consumers | groups | proxies", "forms | rendering | security"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -346,7 +346,7 @@ exhaustive = true
 name = "Gateway modules layers"
 type = "layers"
 containers = ["app.infra.gateway"]
-layers = ["server", "upstream", "protocol", "relay"]
+layers = ["server", "clients | upstream", "protocol", "relay"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]

@@ -22,6 +22,7 @@ MAX_CREDENTIAL: Final[int] = 255
 MAX_NAME: Final[int] = 100
 MAX_COMMENT: Final[int] = 500
 MAX_SLUG: Final[int] = 63
+MAX_CONSUMER_NAME: Final[int] = 253
 
 # Ports that the gateway may open for groups; the range excludes the application port 8000.
 GATEWAY_PORTS: Final[range] = range(8080, 8200)
@@ -31,6 +32,7 @@ HOSTNAME: Final[re.Pattern[str]] = re.compile(
 )
 SLUG: Final[re.Pattern[str]] = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 COUNTRY: Final[re.Pattern[str]] = re.compile(r"[A-Z]{2}")
+CONTAINER_NAME: Final[re.Pattern[str]] = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*")
 
 
 def require_length(label: str, value: str | None, limit: int) -> None:
@@ -160,6 +162,29 @@ class GroupSummary:
     group: Group
     total: int
     enabled: int
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class Consumer:
+    """Name an application recognised by its container name and the group it uses."""
+
+    id: UUID
+    name: str
+    group_id: UUID | None = None
+    # Each container of the application keeps its own proxy of a sticky group.
+    per_instance: bool = False
+    instances: tuple[str, ...] = ()
+    last_seen_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if not self.name or len(self.name) > MAX_CONSUMER_NAME:
+            raise InvalidInputError(f"Name must be 1 to {MAX_CONSUMER_NAME} characters long")
+        if CONTAINER_NAME.fullmatch(self.name) is None:
+            raise InvalidInputError(
+                "Name must start with a letter or digit and contain only letters, digits, "
+                "underscores, dots and hyphens"
+            )
 
 
 @final

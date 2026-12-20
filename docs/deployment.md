@@ -26,8 +26,9 @@ The server configuration is in infra-ansible: the Compose manifest, networks, se
 
 The service has no authentication. Access is limited by the network:
 
-- Containers on the server join `proxy-net` and use `http://proxy-service:PORT` as their proxy. Any container on this network can use every group.
-- Never publish the gateway ports (8080 to 8199) on the host: they would be an open proxy paid by you.
+- Containers on the server join `proxy-net` and use `http://proxy-service:3128` as their proxy. The gateway asks the DNS server of Docker for the container name behind the client address and uses the group assigned to that name; it needs no access to the Docker socket.
+- Recognition by name is a convenience, not access control: any container on this network can use every group through its port.
+- Never publish the gateway ports (3128 and 8080 to 8199) on the host: they would be an open proxy paid by you.
 - `proxy-net` is internal. A container that is only on this network cannot reach the internet except through the gateway; another network with internet access removes that guarantee. proxy-service itself also joins a network with internet access.
 - infra-edge serves `https://proxy.uye.rocks` to the LAN and VPN only, terminates TLS, and blocks `/metrics`.
 

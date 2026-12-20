@@ -23,7 +23,7 @@ services:
     environment:
       # Any proxy is trusted because the host port is bound to localhost below.
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-*}
-    # Gateway ports (8080-8199) are reachable only from proxy-net; never publish them.
+    # Gateway ports (3128, 8080-8199) are reachable only from proxy-net; never publish them.
     ports:
       - "127.0.0.1:${APP_PORT:-8000}:8000"
     networks:
